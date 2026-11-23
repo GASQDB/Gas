@@ -570,7 +570,14 @@ var URL_APP = location.origin + location.pathname;
       "<g stroke='{c}' stroke-width='2' stroke-linecap='round'><path d='M0-9v18M-8-4.5l16 9M-8 4.5l16-9'/></g>",
       "<circle r='3' fill='#c5dcee'/>"] }
   };
-  function temaScelto() { try { return localStorage.getItem('gas_tema') || 'auto'; } catch (e) { return 'auto'; } }
+  /** decorazioni decise dall'amministratore per tutto il gruppo */
+  function temaGruppo() {
+    if (S.boot && S.boot.tema_gruppo) return S.boot.tema_gruppo;
+    try { return localStorage.getItem('gas_tema_gruppo') || 'auto'; } catch (e) { return 'auto'; }
+  }
+  /** scelta di questo dispositivo; se non ha scelto niente vale quella del gruppo */
+  function temaMio() { try { return localStorage.getItem('gas_tema') || 'gruppo'; } catch (e) { return 'gruppo'; } }
+  function temaScelto() { var m = temaMio(); return m === 'gruppo' ? temaGruppo() : m; }
   /** numeri "a caso" ma uguali per tutto il giorno: la disposizione non cambia a ogni pagina */
   function casuale(seme) {
     var a = 0; for (var i = 0; i < seme.length; i++) a = (a * 31 + seme.charCodeAt(i)) | 0;
@@ -608,6 +615,11 @@ var URL_APP = location.origin + location.pathname;
   }
   var temaAttuale = '', temaTimer = null;
   window.addEventListener('resize', function () { clearTimeout(temaTimer); temaTimer = setTimeout(function () { temaAttuale = ''; applicaTema(); }, 300); });
+  function temaDalBoot() {
+    if (!S.boot || !S.boot.tema_gruppo) return;
+    try { localStorage.setItem('gas_tema_gruppo', S.boot.tema_gruppo); } catch (e) {}
+    applicaTema();
+  }
   function applicaTema() {
     var scelta = temaScelto(), t = scelta === 'auto' ? temaDelGiorno() : scelta;
     var el = document.getElementById('tema');
@@ -619,11 +631,18 @@ var URL_APP = location.origin + location.pathname;
     temaAttuale = t;
     disegnaTema(t);
   }
+  function nomeTema(k) { return k === 'auto' ? 'Automatico (adesso: ' + TEMI[temaDelGiorno()].nome + ')' : k === 'spento' ? 'Nessuna decorazione' : (TEMI[k] ? TEMI[k].nome : k); }
   function sceltaTemaHtml() {
-    var scelta = temaScelto(), oggi = TEMI[temaDelGiorno()].nome;
-    var opz = [['auto', 'Automatico (adesso: ' + oggi + ')'], ['spento', 'Nessuna decorazione']].concat(Object.keys(TEMI).map(function (k) { return [k, TEMI[k].nome]; }));
-    return '<label class="f">Decorazioni dell’app<span class="hint">Cambiano da sole con le stagioni e le feste. Valgono solo su questo telefono.</span><select id="tema-scelta">' +
-      opz.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === scelta ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select></label>';
+    var mio = temaMio(), base = ['auto', 'spento'].concat(Object.keys(TEMI));
+    var opz = [['gruppo', 'Come per tutto il gruppo (' + nomeTema(temaGruppo()) + ')']].concat(base.map(function (k) { return [k, nomeTema(k)]; }));
+    var out = '<label class="f">Decorazioni dell’app<span class="hint">Valgono solo su questo dispositivo (telefono, tablet o computer). Se non scegli niente, vedi quelle decise per tutto il gruppo.</span><select id="tema-scelta">' +
+      opz.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === mio ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select></label>';
+    if (S.boot && S.boot.me && S.boot.me.ruolo === 'admin') {
+      var gr = temaGruppo();
+      out += '<label class="f">Decorazioni per tutto il gruppo<span class="hint">Solo l’amministratore le cambia. Le vedono tutti i soci che non hanno scelto altro sul loro dispositivo.</span><select id="tema-gruppo">' +
+        base.map(function (k) { return '<option value="' + k + '"' + (k === gr ? ' selected' : '') + '>' + h(nomeTema(k)) + '</option>'; }).join('') + '</select></label>';
+    }
+    return out;
   }
 
   /* ========== segnala un problema ========== */
@@ -696,7 +715,7 @@ var URL_APP = location.origin + location.pathname;
   function carica() {
     attesa(); disegnaNav();
     var v = S.view, p = S.p, pr;
-    if (v === 'ordini') pr = call('avvio').then(function (d) { S.boot = d; S.data = d; });
+    if (v === 'ordini') pr = call('avvio').then(function (d) { S.boot = d; S.data = d; temaDalBoot(); });
     else if (v === 'ordina') pr = call('ordine', p.id, p.socio || '').then(function (d) { S.data = d; if (p.perConto !== undefined) S.perConto = p.perConto; });
     else if (v === 'conti') pr = call('conti').then(function (d) { S.data = d; if (S.boot && d.debiti) S.boot.debiti = d.debiti; });
     else if (v === 'gestione') { S.statoApp = null; pr = call('gestione').then(function (d) { S.data = d; if (S.boot) S.boot.da_confermare = (d.da_confermare || []).length; }); }
@@ -2724,6 +2743,14 @@ var URL_APP = location.origin + location.pathname;
     }
     if (ds.map) { S.imp.mappa[ds.map] = t.value === '' ? '' : +t.value; disegna(); return; }
     if (t.id === 'tema-scelta') { try { localStorage.setItem('gas_tema', t.value); } catch (e) {} applicaTema(); return; }
+    if (t.id === 'tema-gruppo') {
+      var tv = t.value;
+      call('temaGruppo', tv).then(function () {
+        if (S.boot) S.boot.tema_gruppo = tv; try { localStorage.setItem('gas_tema_gruppo', tv); } catch (e) {}
+        applicaTema(); disegna(); toast('Decorazioni del gruppo: ' + nomeTema(tv));
+      }, function (e) { toast(errMsg(e)); });
+      return;
+    }
     if (t.id === 'pz-socio') { statoPz().sel = t.value; statoPz().doppio = null; statoPz().ultimoOk = ''; statoPz().msg = ''; disegna(); return; }
     if (t.id === 'pz-tipo') { statoPz().tipo = t.value; return; }
     if (t.id === 'pz-scontrino') { call('salvaScontrino', S.data.ordine.id, t.value).then(function (r) { aggiornaPesata(r); disegna(); }, function (e) { toast(errMsg(e)); }); return; }
@@ -2755,7 +2782,7 @@ var URL_APP = location.origin + location.pathname;
     S.codice = codice; attesa();
     call('avvio').then(function (d) {
       memScrivi(codice);
-      S.boot = d; S.data = d; S.view = 'ordini'; S.stack = []; disegna(); ping();
+      S.boot = d; S.data = d; S.view = 'ordini'; S.stack = []; temaDalBoot(); disegna(); ping();
     }, function (e) {
       var m = errMsg(e);
       // il codice si dimentica solo se è davvero sbagliato, non se manca la rete
