@@ -1353,7 +1353,7 @@ var URL_APP = location.origin + location.pathname;
   /* ========== vista: gestione di un ordine ========== */
   function prepProdotti() {
     S.prodEdit = (S.data.prodotti || []).map(function (p) {
-      return { id: p.id, categoria: p.categoria, nome: p.nome, formato: p.formato, unita: p.unita, qta_conf: p.qta_conf, prezzo: p.prezzo, varianti: p.varianti.join(', '), peso_variabile: p.peso_variabile, disponibile: p.disponibile, codice: p.codice || '', contenuto: (p.contenuto || []).join('\n'), max_esclusi: p.max_esclusi || '', minimo: p.minimo || '', passo: p.passo || '', immagine: p.immagine || '' };
+      return { id: p.id, categoria: p.categoria, nome: p.nome, formato: p.formato, unita: p.unita, qta_conf: p.qta_conf, prezzo: p.prezzo, varianti: p.varianti.join(', '), peso_variabile: p.peso_variabile, disponibile: p.disponibile, codice: p.codice || '', contenuto: (p.contenuto || []).join('\n'), max_esclusi: p.max_esclusi || '', minimo: p.minimo || '', passo: p.passo || '', immagine: p.immagine || '', orig: p.orig || '' };
     });
     S.prodDirty = false; S.imp = null; S.conferma = ''; S.fg = null; S.fornMod = false;
   }
@@ -1695,12 +1695,15 @@ var URL_APP = location.origin + location.pathname;
     var UNITA = ['cassa', 'cassetta', 'plateau', 'sacco', 'sacchi', 'vaso', 'bottiglia', 'cartone', 'fusto', 'barattolo', 'confezione', 'pacco', 'latta', 'busta', 'vasetto', 'scatola'];
     var extra = [];
     var prezzoKgTit = im.intest && m.prezzo !== undefined && m.prezzo !== '' && /\bkg\b|al\s*chil/i.test(String(im.righe[0][m.prezzo] || ''));
-    var catCorr = '';
+    var catCorr = '', catRaw = '';
+    // per rifare il file del fornitore com'era: le colonne del prodotto (fino all'ultima riconosciuta), il titolo e la sezione
+    var nColP = Math.max.apply(null, [0].concat(Object.keys(m).map(function (k) { return m[k]; }).filter(function (v) { return v !== '' && v !== undefined; }).map(Number))) + 1;
+    var testaP = im.intest ? im.righe[0].slice(0, nColP).map(function (c) { return String(c == null ? '' : c).replace(/\s+/g, ' ').trim(); }) : [];
     var out = righe.map(function (r) {
       var g = function (k) { return m[k] === undefined || m[k] === '' ? '' : String(r[m[k]] || '').trim(); };
       var nome = g('nome'), varianti = g('varianti');
       // riga con solo un titolo (es. "CAPRA", "SECCHI"): è la categoria dei prodotti che seguono
-      if (nome && !numIt(g('prezzo')) && r.filter(function (c) { return String(c || '').trim(); }).length === 1) { catCorr = nome.charAt(0) + nome.slice(1).toLowerCase(); return { nome: '' }; }
+      if (nome && !numIt(g('prezzo')) && r.filter(function (c) { return String(c || '').trim(); }).length === 1) { catCorr = nome.charAt(0) + nome.slice(1).toLowerCase(); catRaw = nome.replace(/\s+/g, ' ').trim(); return { nome: '' }; }
       var mm = nome.match(/^([^:]{2,40}):\s*(.+,.+)$/);
       if (mm && !varianti) { nome = mm[1]; varianti = mm[2]; }
       varianti = varianti.split(/\s*,\s*/).filter(Boolean).map(function (v) { return v.charAt(0).toUpperCase() + v.slice(1); }).join(', ');
@@ -1727,7 +1730,8 @@ var URL_APP = location.origin + location.pathname;
       if (corte.length) nome = bello(nome) + ' – ' + corte.join(', ').toLowerCase();
       if (lunghe.length) formato = formato ? formato + ' · ' + lunghe.join(' · ') : lunghe.join(' · ');
       var nonOrd = r.some(function (c) { return /non\s*ordinabil/i.test(String(c)); });
-      var p0 = { nome: bello(nome), categoria: bello(g('categoria')) || catCorr, formato: formato, prezzo: numIt(prezzoTesto), qta_conf: qc, varianti: varianti, unita: u, peso_variabile: alKg, disponibile: !r.barrata, riga: r, nonOrd: nonOrd };
+      var p0 = { nome: bello(nome), categoria: bello(g('categoria')) || catCorr, formato: formato, prezzo: numIt(prezzoTesto), qta_conf: qc, varianti: varianti, unita: u, peso_variabile: alKg, disponibile: !r.barrata, riga: r, nonOrd: nonOrd,
+        orig: im.intest ? JSON.stringify({ c: r.slice(0, nColP).map(function (c) { return String(c == null ? '' : c).replace(/\s+/g, ' ').trim(); }), s: catRaw, t: testaP }) : '' };
       // colonna €/kg accanto al prezzo del pezzo: i pezzi "ca. 700 gr" si pagano a peso reale
       var pKg = numIt(g('prezzo_kg')), fRaw = g('formato'), gPz = grammi(fRaw);
       if (pKg > 0) {
@@ -1948,7 +1952,8 @@ var URL_APP = location.origin + location.pathname;
       '<p class="muted small">Gli importi sono quelli pagati dai soci, già scontati. Per il fornitore conta soprattutto la colonna quantità.' +
       (d.modificabile ? ' Se sul portale un prodotto manca o ce n\'è meno, tocca “Chi l\'ha ordinato” e correggi le quantità dei soci: i loro ordini e i conti si aggiornano subito.' : '') + '</p>' +
       '<div class="row"><button class="btn" data-act="copia-fornitore">Copia l\'ordine per il fornitore</button>' +
-      '<button class="btn ghost" data-act="excel-fornitore">Scarica Excel</button></div>' +
+      '<button class="btn ghost" data-act="excel-fornitore">Scarica Excel</button>' +
+      ((d.prodotti || []).some(function (p) { return p.orig; }) ? '<button class="btn ghost" data-act="excel-listino">Excel come il listino del fornitore</button>' : '') + '</div>' +
       '<p class="muted small">L\'Excel ha due fogli: “Totali” (quello che ordini al fornitore) e “Per socio” (cosa ha preso ognuno, con le esclusioni), per chi prepara già diviso.</p>' +
       '<textarea id="testo-fornitore" hidden readonly>' + h(testo) + '</textarea></div>';
   }
@@ -2001,6 +2006,78 @@ var URL_APP = location.origin + location.pathname;
         XLSX.utils.book_append_sheet(wb, ws, f[0]);
       });
       var nome = (o.titolo || 'ordine').replace(/[^\w\sàèéìòù-]/gi, '').trim().replace(/\s+/g, '_') + '.xlsx';
+      XLSX.writeFile(wb, nome);
+    }, function (e) { toast(errMsg(e)); });
+  }
+
+  /** il foglio del fornitore rifatto com'era quando l'hai importato: stesse colonne e stesso ordine dei prodotti,
+   *  con le sezioni, il totale ordinato, l'importo e due colonne (quantità ed euro) per ogni socio */
+  function excelListino() {
+    var d = S.data, o = d.ordine;
+    toast('Preparo l\'Excel…');
+    caricaXlsx().then(function () {
+      var prodotti = (d.prodotti || []).slice().sort(function (a, b) { return a.pos - b.pos; });
+      var info = {}, K = 1, testa = null;
+      prodotti.forEach(function (p) {
+        var x = null; try { x = p.orig ? JSON.parse(p.orig) : null; } catch (e) {}
+        info[p.id] = x;
+        if (x) { K = Math.max(K, x.c.length); if (!testa && x.t && x.t.length) testa = x.t; }
+      });
+      if (!testa) testa = ['Prodotto'];
+      while (testa.length < K) testa.push('');
+      // chi ha ordinato: una coppia di colonne per ogni socio (e per chi ordina per conto di altri)
+      var pg = (d.paganti || []).filter(function (p) { return p.righe.length; }).sort(function (a, b) { return (a.nome + a.per_conto).localeCompare(b.nome + b.per_conto); });
+      var q = {}, eu = {};
+      pg.forEach(function (p, j) { p.righe.forEach(function (r) {
+        var k = r.prodotto_id + '|' + j;
+        q[k] = (q[k] || 0) + (+r.quantita || 0); eu[k] = (eu[k] || 0) + (+r.importo || 0);
+      }); });
+      var col0 = K + 2, aoa = [], merges = [];
+      var r1 = testa.slice(0, K).concat(['QTA\' TOTALE ORDINATA', 'IMPORTO']), r2 = new Array(K + 2).join('.').split('.').map(function () { return ''; });
+      pg.forEach(function (p, j) {
+        r1.push(p.nome + (p.per_conto ? ' per ' + p.per_conto : ''), ''); r2.push('QTA', '€');
+        merges.push({ s: { r: 0, c: col0 + 2 * j }, e: { r: 0, c: col0 + 2 * j + 1 } });
+      });
+      aoa.push(r1, r2);
+      var sezPrec = null, totQ = 0, totE = 0, totSoc = pg.map(function () { return [0, 0]; });
+      prodotti.forEach(function (p) {
+        var x = info[p.id];
+        var sez = x ? x.s : (p.categoria || '');
+        if (sez && sez !== sezPrec) { aoa.push([sez]); merges.push({ s: { r: aoa.length - 1, c: 0 }, e: { r: aoa.length - 1, c: K - 1 } }); }
+        sezPrec = sez;
+        var celle = x ? x.c.slice() : [p.nome, p.formato || ''];
+        while (celle.length < K) celle.push('');
+        celle = celle.slice(0, K).map(function (c) { var n = /^[\s€]*-?\d+([.,]\d+)?[\s€]*$/.test(c) && !/^0\d/.test(c.trim()) ? numIt(c) : null; return n !== null && !isNaN(n) && String(c).trim() !== '' ? n : c; });
+        var tq = 0, te = 0, soc = [];
+        pg.forEach(function (_, j) {
+          var k = p.id + '|' + j, vq = q[k] || 0, ve = Math.round((eu[k] || 0) * 100) / 100;
+          tq += vq; te += ve; totSoc[j][0] += vq; totSoc[j][1] += ve;
+          soc.push(vq || '', vq ? ve : '');
+        });
+        totQ += tq; totE += te;
+        aoa.push(celle.concat([tq || '', tq ? Math.round(te * 100) / 100 : '']).concat(soc));
+      });
+      var fine = ['TOTALE'].concat(new Array(K).join('.').split('.').map(function () { return ''; })).slice(0, K);
+      fine.push(totQ, Math.round(totE * 100) / 100);
+      totSoc.forEach(function (t) { fine.push(t[0], Math.round(t[1] * 100) / 100); });
+      aoa.push(fine);
+      var ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!merges'] = merges;
+      // euro con due decimali
+      var rng = XLSX.utils.decode_range(ws['!ref']);
+      for (var R = 2; R <= rng.e.r; R++) {
+        [K + 1].concat(pg.map(function (_, j) { return col0 + 2 * j + 1; })).forEach(function (C) {
+          var c = ws[XLSX.utils.encode_cell({ r: R, c: C })]; if (c && c.t === 'n') c.z = '#,##0.00 "€"';
+        });
+      }
+      ws['!cols'] = aoa[0].map(function (_, c) {
+        if (c >= K) return { wch: c < col0 ? 12 : 9 };
+        return { wch: Math.min(c === 0 ? 40 : 30, Math.max(8, Math.max.apply(null, aoa.slice(2).map(function (r) { return String(r[c] === undefined ? '' : r[c]).length; })) + 2)) };
+      });
+      ws['!freeze'] = { xSplit: 1, ySplit: 2 };
+      var wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Ordine');
+      var nome = (o.titolo || 'ordine').replace(/[^\w\sàèéìòù-]/gi, '').trim().replace(/\s+/g, '_') + '_per_fornitore.xlsx';
       XLSX.writeFile(wb, nome);
     }, function (e) { toast(errMsg(e)); });
   }
@@ -2557,6 +2634,7 @@ var URL_APP = location.origin + location.pathname;
       case 'nuovo-ordine': vai('gOrdine', { tab: 'dati' }); break;
       case 'storico': vai('storico', {}); break;
       case 'excel-fornitore': excelFornitore(); break;
+      case 'excel-listino': excelListino(); break;
       case 'azzera-accessi':
         if (S.conferma !== 'azzera-acc') { S.conferma = 'azzera-acc'; t.textContent = 'Tocca ancora per azzerare'; break; }
         S.conferma = '';
@@ -2608,7 +2686,7 @@ var URL_APP = location.origin + location.pathname;
         var aggiornati = 0, aggiunti = [];
         nuovi.forEach(function (p) {
           var e = (esistenti[chiaveP(p)] || []).shift();
-          if (e) { e.disponibile = p.disponibile; ['categoria', 'unita', 'qta_conf', 'prezzo', 'varianti'].forEach(function (k) { e[k] = p[k]; }); if (p.codice) e.codice = p.codice; if (p.contenuto) e.contenuto = p.contenuto; if (p.minimo) e.minimo = p.minimo; if (p.peso_variabile) e.peso_variabile = true; p.id = e.id; aggiornati++; }
+          if (e) { e.disponibile = p.disponibile; if (p.orig) e.orig = p.orig; ['categoria', 'unita', 'qta_conf', 'prezzo', 'varianti'].forEach(function (k) { e[k] = p[k]; }); if (p.codice) e.codice = p.codice; if (p.contenuto) e.contenuto = p.contenuto; if (p.minimo) e.minimo = p.minimo; if (p.peso_variabile) e.peso_variabile = true; p.id = e.id; aggiornati++; }
           else { p.id = 'n' + Math.random().toString(36).slice(2, 11); aggiunti.push(p); }
         });
         var daImp = righeImport(nuovi, colQ).map(function (x) {
