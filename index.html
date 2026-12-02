@@ -1953,7 +1953,8 @@ var URL_APP = location.origin + location.pathname;
       (d.modificabile ? ' Se sul portale un prodotto manca o ce n\'è meno, tocca “Chi l\'ha ordinato” e correggi le quantità dei soci: i loro ordini e i conti si aggiornano subito.' : '') + '</p>' +
       '<div class="row"><button class="btn" data-act="copia-fornitore">Copia l\'ordine per il fornitore</button>' +
       '<button class="btn ghost" data-act="excel-fornitore">Scarica Excel</button>' +
-      ((d.prodotti || []).some(function (p) { return p.orig; }) ? '<button class="btn ghost" data-act="excel-listino">Excel come il listino del fornitore</button>' : '') + '</div>' +
+      '<button class="btn ghost" data-act="excel-listino">Excel come il listino del fornitore</button></div>' +
+      ((d.prodotti || []).some(function (p) { return p.orig; }) ? '' : '<p class="small muted" style="margin:6px 0 0">Per avere l’Excel come il listino: in “Prodotti” importa di nuovo il listino del fornitore, togliendo la spunta “Carica anche le quantità”. Gli ordini dei soci restano come sono.</p>') +
       '<p class="muted small">L\'Excel ha due fogli: “Totali” (quello che ordini al fornitore) e “Per socio” (cosa ha preso ognuno, con le esclusioni), per chi prepara già diviso.</p>' +
       '<textarea id="testo-fornitore" hidden readonly>' + h(testo) + '</textarea></div>';
   }
@@ -2025,6 +2026,7 @@ var URL_APP = location.origin + location.pathname;
    *  con le sezioni, il totale ordinato, l'importo e due colonne (quantità ed euro) per ogni socio */
   function excelListino() {
     var d = S.data, o = d.ordine;
+    if (!(d.prodotti || []).some(function (p) { return p.orig; })) { toast('Prima importa di nuovo il listino in “Prodotti” (senza le quantità): l’app non conosce ancora le sue colonne'); return; }
     toast('Preparo l\'Excel…');
     caricaXlsxStile().then(function () {
       var prodotti = (d.prodotti || []).slice().sort(function (a, b) { return a.pos - b.pos; });
