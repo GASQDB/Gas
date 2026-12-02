@@ -1980,6 +1980,17 @@ var URL_APP = location.origin + location.pathname;
   }
 
   /* ---------- Excel per il fornitore (SheetJS caricato solo quando serve) ---------- */
+  /** la versione di SheetJS che scrive anche colori, grassetti e bordi (serve per l'Excel come il listino) */
+  function caricaXlsxStile() {
+    if (window.XLSX && window.XLSX_STILE) return Promise.resolve();
+    return new Promise(function (ok, ko) {
+      var sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js';
+      sc.onload = function () { window.XLSX_STILE = true; ok(); };
+      sc.onerror = function () { ko(new Error('Non riesco a preparare l\'Excel: controlla la connessione e riprova.')); };
+      document.head.appendChild(sc);
+    });
+  }
   function caricaXlsx() {
     if (window.XLSX) return Promise.resolve();
     return new Promise(function (ok, ko) {
@@ -2015,7 +2026,7 @@ var URL_APP = location.origin + location.pathname;
   function excelListino() {
     var d = S.data, o = d.ordine;
     toast('Preparo l\'Excel…');
-    caricaXlsx().then(function () {
+    caricaXlsxStile().then(function () {
       var prodotti = (d.prodotti || []).slice().sort(function (a, b) { return a.pos - b.pos; });
       var info = {}, K = 1, testa = null;
       prodotti.forEach(function (p) {
@@ -2039,11 +2050,12 @@ var URL_APP = location.origin + location.pathname;
         merges.push({ s: { r: 0, c: col0 + 2 * j }, e: { r: 0, c: col0 + 2 * j + 1 } });
       });
       aoa.push(r1, r2);
+      var tipoRiga = ['testa', 'testa'], barrato = [false, false];
       var sezPrec = null, totQ = 0, totE = 0, totSoc = pg.map(function () { return [0, 0]; });
       prodotti.forEach(function (p) {
         var x = info[p.id];
         var sez = x ? x.s : (p.categoria || '');
-        if (sez && sez !== sezPrec) { aoa.push([sez]); merges.push({ s: { r: aoa.length - 1, c: 0 }, e: { r: aoa.length - 1, c: K - 1 } }); }
+        if (sez && sez !== sezPrec) { aoa.push([sez]); tipoRiga.push('sezione'); barrato.push(false); merges.push({ s: { r: aoa.length - 1, c: 0 }, e: { r: aoa.length - 1, c: K - 1 } }); }
         sezPrec = sez;
         var celle = x ? x.c.slice() : [p.nome, p.formato || ''];
         while (celle.length < K) celle.push('');
@@ -2055,13 +2067,47 @@ var URL_APP = location.origin + location.pathname;
           soc.push(vq || '', vq ? ve : '');
         });
         totQ += tq; totE += te;
-        aoa.push(celle.concat([tq || '', tq ? Math.round(te * 100) / 100 : '']).concat(soc));
+        aoa.push(celle.concat([tq || '', tq ? Math.round(te * 100) / 100 : '']).concat(soc)); tipoRiga.push('prodotto'); barrato.push(p.disponibile === false);
       });
       var fine = ['TOTALE'].concat(new Array(K).join('.').split('.').map(function () { return ''; })).slice(0, K);
       fine.push(totQ, Math.round(totE * 100) / 100);
       totSoc.forEach(function (t) { fine.push(t[0], Math.round(t[1] * 100) / 100); });
-      aoa.push(fine);
+      aoa.push(fine); tipoRiga.push('totale'); barrato.push(false);
       var ws = XLSX.utils.aoa_to_sheet(aoa);
+      // colori e grassetti: intestazione verde, sezioni gialle in grassetto, colonne dei soci a colori alterni, totale in fondo
+      var nCol = aoa[0].length, bordo = { style: 'thin', color: { rgb: 'BFBFBF' } }, bordi = { top: bordo, bottom: bordo, left: bordo, right: bordo };
+      var fondoSoc = function (C, scuro) { var j = Math.floor((C - col0) / 2); return j % 2 ? (scuro ? 'FCE4C4' : 'FFF7EC') : (scuro ? 'D5E8D4' : 'F1F8EE'); };
+      for (var R0 = 0; R0 < aoa.length; R0++) {
+        for (var C0 = 0; C0 < nCol; C0++) {
+          var ref = XLSX.utils.encode_cell({ r: R0, c: C0 });
+          var cella = ws[ref] || (ws[ref] = { t: 's', v: '' });
+          var st = { border: bordi, alignment: { vertical: 'center', wrapText: C0 > 0 && C0 < K }, font: { name: 'Calibri', sz: 11 } };
+          var tr = tipoRiga[R0];
+          if (tr === 'testa') {
+            st.font = { name: 'Calibri', sz: 11, bold: true, color: { rgb: C0 >= col0 ? '1F3B2C' : 'FFFFFF' } };
+            st.fill = { patternType: 'solid', fgColor: { rgb: C0 >= col0 ? fondoSoc(C0, true) : '2E6B4A' } };
+            st.alignment = { vertical: 'center', horizontal: 'center', wrapText: true };
+          } else if (tr === 'sezione') {
+            st.font = { name: 'Calibri', sz: 12, bold: true }; st.fill = { patternType: 'solid', fgColor: { rgb: 'FFF2A8' } };
+            st.alignment = { vertical: 'center', wrapText: false };
+          } else if (tr === 'totale') {
+            st.font = { name: 'Calibri', sz: 12, bold: true }; st.fill = { patternType: 'solid', fgColor: { rgb: 'CFE6D4' } };
+            st.border = { top: { style: 'medium', color: { rgb: '2E6B4A' } }, bottom: bordo, left: bordo, right: bordo };
+          } else {
+            if (C0 === 0) st.font = { name: 'Calibri', sz: 11, bold: true };
+            if (C0 >= K && C0 < col0) { st.fill = { patternType: 'solid', fgColor: { rgb: 'EEF3EA' } }; if (cella.v !== '') st.font = { name: 'Calibri', sz: 11, bold: true }; }
+            if (C0 >= col0) { st.fill = { patternType: 'solid', fgColor: { rgb: fondoSoc(C0, false) } }; if (cella.v !== '' && (C0 - col0) % 2 === 0) st.font = { name: 'Calibri', sz: 11, bold: true }; }
+            if (barrato[R0] && C0 < K) st.font = { name: 'Calibri', sz: 11, strike: true, color: { rgb: '888888' } };
+          }
+          if (C0 >= K && tr !== 'testa') st.alignment = { vertical: 'center', horizontal: 'center' };
+          if (tr !== 'testa' && cella.t === 'n') {
+            if (C0 === K + 1 || (C0 >= col0 && (C0 - col0) % 2 === 1)) st.numFmt = '#,##0.00 "€"';
+            else if (C0 < K && cella.v % 1) st.numFmt = '#,##0.00';
+          }
+          cella.s = st;
+        }
+      }
+      ws['!rows'] = aoa.map(function (_, i) { return tipoRiga[i] === 'testa' ? { hpt: 30 } : tipoRiga[i] === 'sezione' ? { hpt: 22 } : {}; });
       ws['!merges'] = merges;
       // euro con due decimali
       var rng = XLSX.utils.decode_range(ws['!ref']);
@@ -2072,7 +2118,7 @@ var URL_APP = location.origin + location.pathname;
       }
       ws['!cols'] = aoa[0].map(function (_, c) {
         if (c >= K) return { wch: c < col0 ? 12 : 9 };
-        return { wch: Math.min(c === 0 ? 40 : 30, Math.max(8, Math.max.apply(null, aoa.slice(2).map(function (r) { return String(r[c] === undefined ? '' : r[c]).length; })) + 2)) };
+        return { wch: Math.min(c === 0 ? 40 : 45, Math.max(8, Math.max.apply(null, aoa.slice(2).map(function (r) { return String(r[c] === undefined ? '' : r[c]).length; })) + 2)) };
       });
       ws['!freeze'] = { xSplit: 1, ySplit: 2 };
       var wb = XLSX.utils.book_new();
