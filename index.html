@@ -1376,6 +1376,7 @@ var URL_APP = location.origin + location.pathname;
       (o.chiusura ? 'Si ordina fino a ' + fineOrdine(o) + '\n' : '') + (o.consegna ? 'Consegna ' + dataLunga(o.consegna) + '\n' : '') +
       (o.pagamento === 'anticipato' ? 'Si paga prima della consegna.\n' : '') + 'Ordina dall\'app con il tuo link personale' + (URL_APP ? ': ' + URL_APP : '') + '\nReferente: ' + o.referente;
     if (o.stato === 'chiuso' && o.chiuso_auto) azioni0 = '<div class="notice">Chiuso da solo alla scadenza (' + h(fineOrdine(o)) + '). Per riaprirlo sposta la data in “Dati ordine”; per chi è in ritardo usa “Inserisci l’ordine di un socio”.</div>';
+    if (c === 'riapri') azioni0 += '<div class="notice"><b>Attenzione:</b> in questo ordine ci sono già pagamenti o consegne. Se stai preparando l’ordine nuovo dello stesso fornitore, non riaprire questo: usa <b>Duplica</b> (copia i prodotti, senza quantità né pagamenti). Per riaprirlo lo stesso, tocca di nuovo “Riapri”.</div>';
     var azioni = azioni0 + '<div class="row">' + az.map(function (a) {
       return '<button class="btn small ' + a[2] + '" data-stato="' + a[0] + '">' + h(a[1]) + '</button>';
     }).join('') +
@@ -1420,7 +1421,23 @@ var URL_APP = location.origin + location.pathname;
         '<div class="row" style="align-items:center;gap:12px">' + (o.immagine ? '<img class="ord-img" style="width:96px;height:72px" src="' + h(urlImg(o.immagine)) + '" alt="Immagine attuale">' : '') +
         '<label class="btn small ghost" style="cursor:pointer">' + (o.immagine ? 'Cambia' : 'Scegli un’immagine') + '<input type="file" id="o-img" accept="image/*" style="display:none"></label>' +
         (o.immagine ? '<button class="btn small quiet" data-act="img-togli">Togli</button>' : '') + '</div></div>') +
-      refSel + '<button class="btn" data-act="salva-dati">' + (d.nuovo ? 'Crea ordine e aggiungi i prodotti' : 'Salva dati') + '</button></div>';
+      refSel + '<button class="btn" data-act="salva-dati">' + (d.nuovo ? 'Crea ordine e aggiungi i prodotti' : 'Salva dati') + '</button></div>' + dividiHtml();
+  }
+
+  /** ordine vecchio riaperto al posto di uno nuovo: si separano le quantità per giorno */
+  function dividiHtml() {
+    var d = S.data, g = (d.giorni_righe || []).filter(function (x) { return /^\d{4}-/.test(x.giorno); });
+    if (d.nuovo || g.length < 2) return '';
+    var scelto = S.dividiDal || g[g.length - 1].giorno;
+    var vecchie = 0, nuove = 0;
+    (d.giorni_righe || []).forEach(function (x) { if (x.giorno >= scelto && /^\d{4}-/.test(x.giorno)) nuove += x.n; else vecchie += x.n; });
+    return '<details class="card"' + (S.dividiAperto ? ' open' : '') + ' data-dividi><summary>L’ordine contiene anche le quantità della volta scorsa?</summary><div class="stack" style="margin-top:8px">' +
+      '<p class="small" style="margin:0">Se per un ordine nuovo è stato riaperto quello vecchio, qui lo dividi in due: le quantità scritte <b>dal giorno scelto in poi</b> vanno in un <b>ordine nuovo</b> con gli stessi prodotti e date; l’ordine vecchio riprende il suo titolo e torna fra gli archiviati con i suoi pagamenti. Nessuno deve riordinare.</p>' +
+      '<div class="small muted">Quantità scritte per giorno: ' + g.map(function (x) { return '<b>' + h(dataBreve(x.giorno)) + '</b> ' + x.n; }).join(' · ') + '</div>' +
+      '<label class="f">Le quantità nuove partono dal giorno<select id="div-dal">' + g.map(function (x) { return '<option value="' + x.giorno + '"' + (x.giorno === scelto ? ' selected' : '') + '>' + h(dataLunga(x.giorno)) + '</option>'; }).join('') + '</select></label>' +
+      '<p class="small" style="margin:0">Restano nell’ordine vecchio <b>' + vecchie + '</b> quantità · passano nel nuovo <b>' + nuove + '</b>.</p>' +
+      '<label class="f">Titolo da ridare all’ordine vecchio<input type="text" id="div-titolo" placeholder="' + h(d.ordine.titolo + ' (precedente)') + '"></label>' +
+      '<button class="btn" data-act="dividi">' + (S.conferma === 'dividi' ? 'Tocca ancora per dividere' : 'Dividi l’ordine') + '</button></div></details>';
   }
 
   var CAMPI_IMP = [['nome', 'Nome del prodotto', /^\s*(descr|prodott|nome|tipologia|articolo)/i, 'obbligatorio'], ['dettaglio', 'Altra descrizione', /^\s*descr\w*\s*1|dettagl|piccola\s*descr|^\s*descrizione\s*$/i, 'aggiunta al nome per distinguere prodotti simili, es. trafila ruvida'], ['dettaglio2', 'Altra descrizione (2)', /^\s*descr\w*\s*[2-9]/i, 'aggiunta anche questa al nome, es. semola integrale'], ['categoria', 'Categoria', /categ|tipo prod|reparto/i, 'per raggruppare i prodotti, facoltativa'], ['codice', 'Codice articolo', /^\s*cod/i, 'aggiunto al nome solo se due prodotti hanno nome e descrizioni identici'],
@@ -2625,6 +2642,7 @@ var URL_APP = location.origin + location.pathname;
         return;
       }
       if (st === 'chiuso' && S.conferma !== 'chiuso') { S.conferma = 'chiuso'; disegna(); return; }
+      if (st === 'aperto' && o.stato !== 'bozza' && S.conferma !== 'riapri' && (S.data.paganti || []).some(function (p) { return p.pagato || p.consegnato; })) { S.conferma = 'riapri'; disegna(); return; }
       if (S.prodDirty) { toast('Prima salva i prodotti'); return; }
       call('statoOrdine', o.id, st).then(function () { toast('Ordine ' + (NOMI_STATO[st] || st).toLowerCase()); S.conferma = ''; carica(); }, function (e) { toast(errMsg(e)); });
       return;
@@ -2683,6 +2701,17 @@ var URL_APP = location.origin + location.pathname;
       case 'storico': vai('storico', {}); break;
       case 'excel-fornitore': excelFornitore(); break;
       case 'excel-listino': excelListino(); break;
+      case 'dividi': (function () {
+        S.dividiAperto = true;
+        if (S.conferma !== 'dividi') { S.conferma = 'dividi'; disegna(); return; }
+        S.conferma = '';
+        var dal = (document.getElementById('div-dal') || {}).value, tit = ((document.getElementById('div-titolo') || {}).value || '').trim();
+        call('dividiOrdine', S.data.ordine.id, dal, tit).then(function (r) {
+          toast('Fatto: ' + r.spostate + ' quantità nell’ordine nuovo, ' + r.rimaste + ' rimaste nel vecchio (archiviato)');
+          S.dividiAperto = false; S.dividiDal = '';
+          vai('gOrdine', { id: r.id, tab: 'pagamenti' }, true);
+        }, function (e) { toast(errMsg(e)); });
+      })(); break;
       case 'azzera-accessi':
         if (S.conferma !== 'azzera-acc') { S.conferma = 'azzera-acc'; t.textContent = 'Tocca ancora per azzerare'; break; }
         S.conferma = '';
@@ -2868,6 +2897,7 @@ var URL_APP = location.origin + location.pathname;
       S.prodDirty = true; disegna(); return;
     }
     if (ds.map) { S.imp.mappa[ds.map] = t.value === '' ? '' : +t.value; disegna(); return; }
+    if (t.id === 'div-dal') { S.dividiDal = t.value; S.dividiAperto = true; S.conferma = ''; disegna(); return; }
     if (t.id === 'tema-scelta') { try { localStorage.setItem('gas_tema', t.value); } catch (e) {} applicaTema(); return; }
     if (t.id === 'tema-gruppo') {
       var tv = t.value;
