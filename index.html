@@ -1994,7 +1994,9 @@ var URL_APP = location.origin + location.pathname;
       '<div class="row"><button class="btn" data-act="copia-fornitore">Copia l\'ordine per il fornitore</button>' +
       '<button class="btn ghost" data-act="excel-fornitore">Scarica Excel</button>' +
       '<button class="btn ghost" data-act="excel-listino">Excel come il listino del fornitore</button>' +
-      '<button class="btn ghost" data-act="modello-apri">Excel con un modello del fornitore</button></div>' +
+      (d.ordine.modello ? '<button class="btn ghost" data-act="modello-usa">Excel con il modello del fornitore</button>' : '<button class="btn ghost" data-act="modello-apri">Excel con un modello del fornitore</button>') + '</div>' +
+      (d.ordine.modello ? '<p class="small muted" style="margin:6px 0 0">Il modello del fornitore è salvato in questo ordine: ogni volta che tocchi il pulsante l’Excel esce con gli ordini aggiornati. <button class="linkbtn" data-act="modello-apri">Carica un altro modello</button> · <button class="linkbtn" data-act="modello-togli">Togli il modello</button></p>' +
+        '<label class="check"><input type="checkbox" id="mod-prezzi"' + (S.modPrezzi ? ' checked' : '') + '> Metti anche prezzi e importi</label>' : '') +
       (S.imp && S.imp.modello ? impPanel() : '') +
       ((d.prodotti || []).some(function (p) { return p.orig; }) ? '' : '<p class="small muted" style="margin:6px 0 0">“Excel come il listino” funziona se i prodotti sono stati importati da un listino. Altrimenti usa “Excel con un modello del fornitore”: carichi il suo foglio e l’app ci mette dentro gli ordini, senza toccare i prodotti.</p>') +
       '<p class="muted small">L\'Excel ha due fogli: “Totali” (quello che ordini al fornitore) e “Per socio” (cosa ha preso ognuno, con le esclusioni), per chi prepara già diviso.</p>' +
@@ -2765,8 +2767,28 @@ var URL_APP = location.origin + location.pathname;
       case 'excel-fornitore': excelFornitore(); break;
       case 'excel-listino': excelListino(); break;
       case 'modello-apri': S.imp = { modello: true }; disegna(); break;
+      case 'modello-usa': (function () {
+        var trov = []; try { trov = JSON.parse(S.data.ordine.modello || '[]'); } catch (e) {}
+        if (!trov.length) { toast('Nessun modello salvato'); return; }
+        // l'intestazione è salvata solo nella prima riga: si rimette in tutte
+        var t0 = null; try { t0 = JSON.parse(trov[0].orig).t; } catch (e) {}
+        if (t0) trov.forEach(function (t) { try { var x = JSON.parse(t.orig); x.t = t0; t.orig = JSON.stringify(x); } catch (e) {} });
+        var ab = abbinaModello(trov), voci = ab.voci.slice();
+        ab.fuori.forEach(function (p) { voci.push({ x: { c: [p.nome, p.formato || ''], s: 'ALTRI PRODOTTI DELL’ORDINE' }, p: p, extra: true }); });
+        excelListino(voci, !S.modPrezzi);
+      })(); break;
+      case 'modello-togli': call('salvaModello', S.data.ordine.id, '').then(function () { S.data.ordine.modello = ''; disegna(); toast('Modello tolto'); }, function (e) { toast(errMsg(e)); }); break;
       case 'modello-ok': (function () {
-        var ab = abbinaModello(estraiImport());
+        var trov = estraiImport();
+        // il modello resta salvato nell'ordine: la prossima volta basta un tocco
+        var testo = JSON.stringify(trov.map(function (t, i) {
+          var x = null; try { x = t.orig ? JSON.parse(t.orig) : null; } catch (e) {}
+          if (x && i > 0) delete x.t;
+          return { nome: t.nome, formato: t.formato || '', categoria: t.categoria || '', disponibile: t.disponibile, orig: x ? JSON.stringify(x) : '' };
+        }));
+        var tt = null; trov.some(function (t) { try { tt = JSON.parse(t.orig).t; } catch (e) {} return tt; });
+        call('salvaModello', S.data.ordine.id, testo).then(function () { S.data.ordine.modello = testo; S.imp = null; disegna(); toast('Modello salvato in questo ordine'); }, function (e) { toast(errMsg(e)); });
+        var ab = abbinaModello(trov);
         var voci = ab.voci.slice();
         ab.fuori.forEach(function (p, i) { voci.push({ x: { c: [p.nome, p.formato || ''], s: 'ALTRI PRODOTTI DELL’ORDINE' }, p: p, extra: true }); });
         excelListino(voci, !S.modPrezzi);
