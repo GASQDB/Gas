@@ -1533,7 +1533,7 @@ var URL_APP = location.origin + location.pathname;
       var ab = abbinaModello(trovati), nOrd = (S.data.prodotti || []).length;
       return '<div class="card stack">' + avviso + '<h3>Modello con ' + trovati.length + ' prodotti</h3>' +
         '<p class="small" style="margin:0">Dei <b>' + nOrd + '</b> prodotti dell’ordine, <b>' + (nOrd - ab.fuori.length) + '</b> ' + (nOrd - ab.fuori.length === 1 ? 'è' : 'sono') + ' nel modello e ' + (nOrd - ab.fuori.length === 1 ? 'va al suo posto.' : 'vanno al loro posto.') +
-        (ab.fuori.length ? ' Gli altri <b>' + ab.fuori.length + '</b> non sono nel modello e li metto in fondo, sotto “ALTRI PRODOTTI DELL’ORDINE”: ' + ab.fuori.map(function (p) { return h(p.nome); }).join(', ') + '.' : '') + '</p>' +
+        (ab.fuori.length ? (ab.fuori.length === 1 ? ' Uno non è nel modello e lo metto in fondo' : ' Gli altri <b>' + ab.fuori.length + '</b> non sono nel modello e li metto in fondo') + ', sotto “ALTRI PRODOTTI DELL’ORDINE”: ' + ab.fuori.map(function (p) { return h(p.nome); }).join(', ') + '.' : '') + '</p>' +
         '<button class="btn wide" data-act="modello-ok">Scarica l’Excel con questo modello</button>' + tabella + correggi +
         '<button class="btn quiet" data-act="imp-chiudi">Chiudi</button></div>';
     }
@@ -1555,6 +1555,10 @@ var URL_APP = location.origin + location.pathname;
     for (var k = 0; k < Math.min(righe.length, 15); k++) {
       var r = righe[k], testo = r.filter(function (x) { return x && /[a-z]/i.test(x) && !numIt(x); }).length;
       if (testo >= 3) return k;
+    }
+    // fogli semplici con poche colonne (es. "PRODOTTI | socio"): la riga con il titolo dei prodotti
+    for (var j = 0; j < Math.min(righe.length, 15); j++) {
+      if (righe[j].some(function (x) { return /^\s*(prodott|articol|descrizion|nome\b|tipologia)/i.test(String(x || '')); })) return j;
     }
     return -1;
   }
@@ -1594,7 +1598,7 @@ var URL_APP = location.origin + location.pathname;
           var barr = {};
           try { barr = righeBarrateXlsx(buf); } catch (e) { barr = {}; }
           var r0 = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']).s.r : 0;
-          tutte.forEach(function (row, i) { if (barr[r0 + i]) row.barrata = true; });
+          tutte.forEach(function (row, i) { var x = barr[r0 + i]; if (x && x.b) row.barrata = true; if (x && x.col) row.colore = x.col; });
           return tutte.filter(function (r) { return r.some(function (c) { return String(c).trim(); }); });
         });
       pr.then(function (righe) {
@@ -1614,7 +1618,10 @@ var URL_APP = location.origin + location.pathname;
     var fBarr = fonts.map(function (f) { return /<strike(?![^>]*val="(0|false)")[\s\/>]/.test(f); });
     var xfs = ((stili.match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/) || [])[1] || '').match(/<xf\b[^>]*>/g) || [];
     var xBarr = xfs.map(function (x) { var m = x.match(/fontId="(\d+)"/); return !!(m && fBarr[+m[1]]); });
-    if (!xBarr.some(Boolean) && !/<strike/.test(txt('xl/sharedStrings.xml'))) return {};
+    // colore di sfondo delle celle (per rifare il foglio del fornitore con i suoi colori)
+    var fills = ((stili.match(/<fills[^>]*>([\s\S]*?)<\/fills>/) || [])[1] || '').match(/<fill\b[\s\S]*?<\/fill>/g) || [];
+    var fCol = fills.map(function (f) { var m = /patternType="solid"/.test(f) && f.match(/<fgColor[^>]*rgb="(?:FF)?([0-9A-Fa-f]{6})"/); return m ? '#' + m[1].toLowerCase() : ''; });
+    var xCol = xfs.map(function (x) { var m = x.match(/fillId="(\d+)"/); return m ? (fCol[+m[1]] || '') : ''; });
     // testi condivisi barrati "a mano" dentro la cella
     var sBarr = (txt('xl/sharedStrings.xml').match(/<si>[\s\S]*?<\/si>/g) || []).map(function (s) { return /<strike(?![^>]*val="(0|false)")[\s\/>]/.test(s); });
     // il primo foglio del file
@@ -1633,7 +1640,8 @@ var URL_APP = location.origin + location.pathname;
         var st = c.match(/^<c\b[^>]*\bs="(\d+)"/), b = !!(st && xBarr[+st[1]]);
         if (!b && /^<c\b[^>]*\bt="s"/.test(c)) b = !!sBarr[+v];
         if (!b && inl) b = /<strike(?![^>]*val="(0|false)")[\s\/>]/.test(c);
-        if (b) out[n - 1] = true;
+        var col = st ? xCol[+st[1]] : '';
+        if (b || (col && col !== '#ffffff')) out[n - 1] = { b: b, col: col && col !== '#ffffff' ? col : '' };
         break;
       }
     });
@@ -1690,6 +1698,7 @@ var URL_APP = location.origin + location.pathname;
     call('leggiFoglio', link, scheda).then(function (r) {
       if (!r.righe.length) { toast('La scheda è vuota'); return; }
       if (r.barrate) r.righe.forEach(function (row, i) { if (r.barrate[i]) row.barrata = true; });
+      if (r.colori) r.righe.forEach(function (row, i) { if (r.colori[i] && r.colori[i] !== '#ffffff') row.colore = r.colori[i]; });
       r.link = link; preparaImport(r.righe, r); disegna();
       toast('Letto: ' + r.righe.length + ' righe');
     }, function (e) { toast(errMsg(e)); });
@@ -1723,14 +1732,17 @@ var URL_APP = location.origin + location.pathname;
     var extra = [];
     var prezzoKgTit = im.intest && m.prezzo !== undefined && m.prezzo !== '' && /\bkg\b|al\s*chil/i.test(String(im.righe[0][m.prezzo] || ''));
     var catCorr = '', catRaw = '';
+    // modello del fornitore senza prezzi (solo l'elenco dei prodotti): ogni riga con un nome è un prodotto
+    var senzaPrezzi = !!im.modello && (m.prezzo === undefined || m.prezzo === '');
     // per rifare il file del fornitore com'era: le colonne del prodotto (fino all'ultima riconosciuta), il titolo e la sezione
     var nColP = Math.max.apply(null, [0].concat(Object.keys(m).map(function (k) { return m[k]; }).filter(function (v) { return v !== '' && v !== undefined; }).map(Number))) + 1;
+    while (nColP > 1 && im.intest && /^\s*soci|^\s*nome\s+socio|^\s*qt/i.test(String(im.righe[0][nColP - 1] || ''))) nColP--;
     var testaP = im.intest ? im.righe[0].slice(0, nColP).map(function (c) { return String(c == null ? '' : c).replace(/\s+/g, ' ').trim(); }) : [];
     var out = righe.map(function (r) {
       var g = function (k) { return m[k] === undefined || m[k] === '' ? '' : String(r[m[k]] || '').trim(); };
       var nome = g('nome'), varianti = g('varianti');
       // riga con solo un titolo (es. "CAPRA", "SECCHI"): è la categoria dei prodotti che seguono
-      if (nome && !numIt(g('prezzo')) && r.filter(function (c) { return String(c || '').trim(); }).length === 1) { catCorr = nome.charAt(0) + nome.slice(1).toLowerCase(); catRaw = nome.replace(/\s+/g, ' ').trim(); return { nome: '' }; }
+      if (nome && !senzaPrezzi && !numIt(g('prezzo')) && r.filter(function (c) { return String(c || '').trim(); }).length === 1) { catCorr = nome.charAt(0) + nome.slice(1).toLowerCase(); catRaw = nome.replace(/\s+/g, ' ').trim(); return { nome: '' }; }
       var mm = nome.match(/^([^:]{2,40}):\s*(.+,.+)$/);
       if (mm && !varianti) { nome = mm[1]; varianti = mm[2]; }
       varianti = varianti.split(/\s*,\s*/).filter(Boolean).map(function (v) { return v.charAt(0).toUpperCase() + v.slice(1); }).join(', ');
@@ -1758,7 +1770,7 @@ var URL_APP = location.origin + location.pathname;
       if (lunghe.length) formato = formato ? formato + ' · ' + lunghe.join(' · ') : lunghe.join(' · ');
       var nonOrd = r.some(function (c) { return /non\s*ordinabil/i.test(String(c)); });
       var p0 = { nome: bello(nome), categoria: bello(g('categoria')) || catCorr, formato: formato, prezzo: numIt(prezzoTesto), qta_conf: qc, varianti: varianti, unita: u, peso_variabile: alKg, disponibile: !r.barrata, riga: r, nonOrd: nonOrd,
-        orig: im.intest ? JSON.stringify({ c: r.slice(0, nColP).map(function (c) { return String(c == null ? '' : c).replace(/\s+/g, ' ').trim(); }), s: catRaw, t: testaP }) : '' };
+        orig: im.intest ? JSON.stringify({ c: r.slice(0, nColP).map(function (c) { return String(c == null ? '' : c).replace(/\s+/g, ' ').trim(); }), s: catRaw, t: testaP, bg: r.colore || '' }) : '' };
       // colonna €/kg accanto al prezzo del pezzo: i pezzi "ca. 700 gr" si pagano a peso reale
       var pKg = numIt(g('prezzo_kg')), fRaw = g('formato'), gPz = grammi(fRaw);
       if (pKg > 0) {
@@ -1783,7 +1795,7 @@ var URL_APP = location.origin + location.pathname;
         }
       }
       return p0;
-    }).filter(function (p) { return p.nome && (p.prezzo > 0 || p.nonOrd); });
+    }).filter(function (p) { return p.nome && (p.prezzo > 0 || p.nonOrd || senzaPrezzi); });
     // "a pezzi o intero (costo 6,4)": il pezzo intero diventa un prodotto subito dopo
     extra.forEach(function (x) { var i = out.indexOf(x.dopo); delete x.dopo; if (i >= 0) out.splice(i + 1, 0, x); });
     // righe "NON ORDINABILI": sono il contenuto della cassetta che le precede (il socio potrà escluderle)
@@ -2055,7 +2067,8 @@ var URL_APP = location.origin + location.pathname;
   function abbinaModello(trovati) {
     var prodotti = (S.data.prodotti || []).slice().sort(function (a, b) { return a.pos - b.pos; });
     var nomeOrig = function (p) { try { return p.orig ? JSON.parse(p.orig).c[0] : ''; } catch (e) { return ''; } };
-    var chiavi = function (p) { return [normNome(p.nome), normNome(nomeOrig(p))].filter(Boolean); };
+    var senzaPar = function (t) { return String(t || '').replace(/\([^)]*\)/g, ' '); };
+    var chiavi = function (p) { return [normNome(p.nome), normNome(nomeOrig(p)), normNome(senzaPar(p.nome)), normNome(senzaPar(nomeOrig(p)))].filter(Boolean); };
     var usati = {}, voci = trovati.map(function (t) {
       var x = null; try { x = t.orig ? JSON.parse(t.orig) : null; } catch (e) {}
       return { x: x || { c: [t.nome, t.formato || ''], s: t.categoria || '' }, t: t, p: null, disponibile: t.disponibile };
@@ -2097,7 +2110,7 @@ var URL_APP = location.origin + location.pathname;
         return { x: x, p: p };
       });
       var K = 1, testa = null;
-      voci.forEach(function (v) { if (v.x) { K = Math.max(K, v.x.c.length); if (!testa && v.x.t && v.x.t.length) testa = v.x.t; } });
+      voci.forEach(function (v) { if (v.x && !v.extra) { K = Math.max(K, v.x.c.length); if (!testa && v.x.t && v.x.t.length) testa = v.x.t; } });
       if (!testa) testa = ['Prodotto'];
       while (testa.length < K) testa.push('');
       // chi ha ordinato: una coppia di colonne per ogni socio (e per chi ordina per conto di altri)
@@ -2114,12 +2127,12 @@ var URL_APP = location.origin + location.pathname;
         merges.push({ s: { r: 0, c: col0 + 2 * j }, e: { r: 0, c: col0 + 2 * j + 1 } });
       });
       aoa.push(r1, r2);
-      var tipoRiga = ['testa', 'testa'], barrato = [false, false];
+      var tipoRiga = ['testa', 'testa'], barrato = [false, false], coloreRiga = ['', ''];
       var sezPrec = null, totQ = 0, totE = 0, totSoc = pg.map(function () { return [0, 0]; });
       voci.forEach(function (v) {
         var p = v.p || { id: '\u0000', nome: '', disponibile: v.disponibile }, x = v.x;
         var sez = x ? x.s : (p.categoria || '');
-        if (sez && sez !== sezPrec) { aoa.push([sez]); tipoRiga.push('sezione'); barrato.push(false); merges.push({ s: { r: aoa.length - 1, c: 0 }, e: { r: aoa.length - 1, c: K - 1 } }); }
+        if (sez && sez !== sezPrec) { aoa.push([sez]); tipoRiga.push('sezione'); barrato.push(false); coloreRiga.push(''); merges.push({ s: { r: aoa.length - 1, c: 0 }, e: { r: aoa.length - 1, c: K - 1 } }); }
         sezPrec = sez;
         var celle = x ? x.c.slice() : [p.nome, p.formato || ''];
         while (celle.length < K) celle.push('');
@@ -2131,12 +2144,12 @@ var URL_APP = location.origin + location.pathname;
           soc.push(vq || '', vq ? ve : '');
         });
         totQ += tq; totE += te;
-        aoa.push(celle.concat([tq || '', tq ? Math.round(te * 100) / 100 : '']).concat(soc)); tipoRiga.push('prodotto'); barrato.push(p.disponibile === false);
+        aoa.push(celle.concat([tq || '', tq ? Math.round(te * 100) / 100 : '']).concat(soc)); tipoRiga.push('prodotto'); barrato.push(p.disponibile === false); coloreRiga.push(x && x.bg ? String(x.bg).replace('#', '').toUpperCase() : '');
       });
       var fine = ['TOTALE'].concat(new Array(K).join('.').split('.').map(function () { return ''; })).slice(0, K);
       fine.push(totQ, Math.round(totE * 100) / 100);
       totSoc.forEach(function (t) { fine.push(t[0], Math.round(t[1] * 100) / 100); });
-      aoa.push(fine); tipoRiga.push('totale'); barrato.push(false);
+      aoa.push(fine); tipoRiga.push('totale'); barrato.push(false); coloreRiga.push('');
       var ws = XLSX.utils.aoa_to_sheet(aoa);
       // colori e grassetti: intestazione verde, sezioni gialle in grassetto, colonne dei soci a colori alterni, totale in fondo
       var nCol = aoa[0].length, bordo = { style: 'thin', color: { rgb: 'BFBFBF' } }, bordi = { top: bordo, bottom: bordo, left: bordo, right: bordo };
@@ -2161,6 +2174,7 @@ var URL_APP = location.origin + location.pathname;
             if (C0 === 0) st.font = { name: 'Calibri', sz: 11, bold: true };
             if (C0 >= K && C0 < col0) { st.fill = { patternType: 'solid', fgColor: { rgb: 'EEF3EA' } }; if (cella.v !== '') st.font = { name: 'Calibri', sz: 11, bold: true }; }
             if (C0 >= col0) { st.fill = { patternType: 'solid', fgColor: { rgb: fondoSoc(C0, false) } }; if (cella.v !== '' && (C0 - col0) % 2 === 0) st.font = { name: 'Calibri', sz: 11, bold: true }; }
+            if (C0 < K && coloreRiga[R0]) st.fill = { patternType: 'solid', fgColor: { rgb: coloreRiga[R0] } };
             if (barrato[R0] && C0 < K) st.font = { name: 'Calibri', sz: 11, strike: true, color: { rgb: '888888' } };
           }
           if (C0 >= K && tr !== 'testa') st.alignment = { vertical: 'center', horizontal: 'center' };
@@ -2750,7 +2764,7 @@ var URL_APP = location.origin + location.pathname;
       case 'modello-ok': (function () {
         var ab = abbinaModello(estraiImport());
         var voci = ab.voci.slice();
-        ab.fuori.forEach(function (p, i) { voci.push({ x: { c: [p.nome, p.formato || ''], s: 'ALTRI PRODOTTI DELL’ORDINE' }, p: p }); });
+        ab.fuori.forEach(function (p, i) { voci.push({ x: { c: [p.nome, p.formato || ''], s: 'ALTRI PRODOTTI DELL’ORDINE' }, p: p, extra: true }); });
         excelListino(voci);
       })(); break;
       case 'dividi': (function () {
