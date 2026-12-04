@@ -1451,7 +1451,7 @@ var URL_APP = location.origin + location.pathname;
 
   function tProdotti() {
     var o = S.data.ordine, k = coeff(o.sconti);
-    var imp = S.imp ? impPanel() : '<button class="btn ghost" data-act="imp-apri">Importa il listino: PDF, Excel o Google</button>';
+    var imp = S.imp && !S.imp.modello ? impPanel() : '<button class="btn ghost" data-act="imp-apri">Importa il listino: PDF, Excel o Google</button>';
     var lista = S.prodEdit.map(function (p, i) {
       var pu = numIt(p.prezzo) * (numIt(p.qta_conf) || 1) * k;
       var salvato = (S.data.prodotti || []).some(function (x) { return x.id === p.id; });
@@ -1484,7 +1484,8 @@ var URL_APP = location.origin + location.pathname;
   function impPanel() {
     var im = S.imp;
     if (!im.righe) {
-      return '<div class="card stack"><h3>Importa il listino</h3>' +
+      return '<div class="card stack"><h3>' + (im.modello ? 'Carica il modello del foglio per il fornitore' : 'Importa il listino') + '</h3>' +
+        (im.modello ? '<p class="small" style="margin:0">Carica il foglio del fornitore (anche vuoto, senza ordini): l’app ne copia colonne, sezioni e ordine dei prodotti e ci mette dentro gli ordini dei soci. <b>I prodotti dell’ordine non cambiano.</b></p>' : '') +
         '<label class="f">Carica un file PDF o Excel<span class="hint">dal telefono o dal PC. Il PDF deve essere fatto da Excel o da un programma, non una foto o una scansione</span>' +
         '<input type="file" id="imp-file" accept=".pdf,.xlsx,.xls,.csv,.ods,application/pdf"></label>' +
         '<div class="small muted" style="text-align:center">oppure</div>' +
@@ -1528,6 +1529,14 @@ var URL_APP = location.origin + location.pathname;
       return '<div class="card stack"><h3>Non ho trovato prodotti</h3><p>Controlla qui sotto da quali colonne prendere il nome e il prezzo.</p>' + correggi +
         '<button class="btn quiet" data-act="imp-chiudi">Annulla</button></div>';
     }
+    if (im.modello) {
+      var ab = abbinaModello(trovati), nOrd = (S.data.prodotti || []).length;
+      return '<div class="card stack">' + avviso + '<h3>Modello con ' + trovati.length + ' prodotti</h3>' +
+        '<p class="small" style="margin:0">Dei <b>' + nOrd + '</b> prodotti dell’ordine, <b>' + (nOrd - ab.fuori.length) + '</b> ' + (nOrd - ab.fuori.length === 1 ? 'è' : 'sono') + ' nel modello e ' + (nOrd - ab.fuori.length === 1 ? 'va al suo posto.' : 'vanno al loro posto.') +
+        (ab.fuori.length ? ' Gli altri <b>' + ab.fuori.length + '</b> non sono nel modello e li metto in fondo, sotto “ALTRI PRODOTTI DELL’ORDINE”: ' + ab.fuori.map(function (p) { return h(p.nome); }).join(', ') + '.' : '') + '</p>' +
+        '<button class="btn wide" data-act="modello-ok">Scarica l’Excel con questo modello</button>' + tabella + correggi +
+        '<button class="btn quiet" data-act="imp-chiudi">Chiudi</button></div>';
+    }
     var qtaHtml = sezioneQuantita(im, trovati);
     var giaQui = {}; S.prodEdit.forEach(function (p) { if (p.id) { var k = normNome(p.nome) + '|' + normNome(p.formato); giaQui[k] = (giaQui[k] || 0) + 1; } });
     var nGia = trovati.filter(function (p) { var k = normNome(p.nome) + '|' + normNome(p.formato); if (giaQui[k] > 0) { giaQui[k]--; return true; } return false; }).length;
@@ -1551,7 +1560,8 @@ var URL_APP = location.origin + location.pathname;
   }
   function preparaImport(righe, foglio) {
     var k = trovaIntestazione(righe);
-    S.imp = { tutte: righe, start: Math.max(k, 0), intest: k >= 0, foglio: foglio, unita: '' };
+    var eraModello = !!(S.imp && S.imp.modello);
+    S.imp = { tutte: righe, start: Math.max(k, 0), intest: k >= 0, foglio: foglio, unita: '', modello: eraModello };
     applicaStart();
   }
   function applicaStart() {
@@ -1970,8 +1980,10 @@ var URL_APP = location.origin + location.pathname;
       (d.modificabile ? ' Se sul portale un prodotto manca o ce n\'è meno, tocca “Chi l\'ha ordinato” e correggi le quantità dei soci: i loro ordini e i conti si aggiornano subito.' : '') + '</p>' +
       '<div class="row"><button class="btn" data-act="copia-fornitore">Copia l\'ordine per il fornitore</button>' +
       '<button class="btn ghost" data-act="excel-fornitore">Scarica Excel</button>' +
-      '<button class="btn ghost" data-act="excel-listino">Excel come il listino del fornitore</button></div>' +
-      ((d.prodotti || []).some(function (p) { return p.orig; }) ? '' : '<p class="small muted" style="margin:6px 0 0">Per avere l’Excel come il listino: in “Prodotti” importa di nuovo il listino del fornitore, togliendo la spunta “Carica anche le quantità”. Gli ordini dei soci restano come sono.</p>') +
+      '<button class="btn ghost" data-act="excel-listino">Excel come il listino del fornitore</button>' +
+      '<button class="btn ghost" data-act="modello-apri">Excel con un modello del fornitore</button></div>' +
+      (S.imp && S.imp.modello ? impPanel() : '') +
+      ((d.prodotti || []).some(function (p) { return p.orig; }) ? '' : '<p class="small muted" style="margin:6px 0 0">“Excel come il listino” funziona se i prodotti sono stati importati da un listino. Altrimenti usa “Excel con un modello del fornitore”: carichi il suo foglio e l’app ci mette dentro gli ordini, senza toccare i prodotti.</p>') +
       '<p class="muted small">L\'Excel ha due fogli: “Totali” (quello che ordini al fornitore) e “Per socio” (cosa ha preso ognuno, con le esclusioni), per chi prepara già diviso.</p>' +
       '<textarea id="testo-fornitore" hidden readonly>' + h(testo) + '</textarea></div>';
   }
@@ -2039,20 +2051,53 @@ var URL_APP = location.origin + location.pathname;
     }, function (e) { toast(errMsg(e)); });
   }
 
+  /** prodotti del modello (listino del fornitore) abbinati a quelli dell'ordine, per nome */
+  function abbinaModello(trovati) {
+    var prodotti = (S.data.prodotti || []).slice().sort(function (a, b) { return a.pos - b.pos; });
+    var nomeOrig = function (p) { try { return p.orig ? JSON.parse(p.orig).c[0] : ''; } catch (e) { return ''; } };
+    var chiavi = function (p) { return [normNome(p.nome), normNome(nomeOrig(p))].filter(Boolean); };
+    var usati = {}, voci = trovati.map(function (t) {
+      var x = null; try { x = t.orig ? JSON.parse(t.orig) : null; } catch (e) {}
+      return { x: x || { c: [t.nome, t.formato || ''], s: t.categoria || '' }, t: t, p: null, disponibile: t.disponibile };
+    });
+    var prova = function (uguale) {
+      voci.forEach(function (v) {
+        if (v.p) return;
+        var kt = chiavi(v.t), cand = prodotti.filter(function (p) {
+          if (usati[p.id]) return false;
+          return chiavi(p).some(function (kp) { return kt.some(function (k) {
+            if (uguale === true) return k === kp;
+            if (uguale === false) return k.length >= 5 && kp.length >= 5 && (k.indexOf(kp) >= 0 || kp.indexOf(k) >= 0);
+            // parole: "salame puro suino" = "salame di puro suino"
+            var pa = function (x) { return x.split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 3 && !/^(con|per|del|della|dei|delle|alla|allo|agli|alle|gli|una|uno)$/.test(w); }); };
+            var a = pa(k), b = pa(kp); if (a.length < 2 || b.length < 2) return false;
+            var corta = a.length <= b.length ? a : b, lunga = a.length <= b.length ? b : a;
+            return corta.every(function (w) { return lunga.indexOf(w) >= 0; });
+          }); });
+        });
+        if (cand.length > 1) { var stesso = cand.filter(function (p) { return normNome(p.formato) === normNome(v.t.formato); }); if (stesso.length) cand = stesso; }
+        if (cand.length === 1 || (uguale && cand.length)) { v.p = cand[0]; usati[cand[0].id] = true; }
+      });
+    };
+    prova(true); prova(false); prova('parole');
+    var fuori = prodotti.filter(function (p) { return !usati[p.id]; });
+    return { voci: voci, fuori: fuori, trovati: voci.filter(function (v) { return v.p; }).length };
+  }
+
   /** il foglio del fornitore rifatto com'era quando l'hai importato: stesse colonne e stesso ordine dei prodotti,
    *  con le sezioni, il totale ordinato, l'importo e due colonne (quantità ed euro) per ogni socio */
-  function excelListino() {
+  function excelListino(vociModello) {
     var d = S.data, o = d.ordine;
-    if (!(d.prodotti || []).some(function (p) { return p.orig; })) { toast('Prima importa di nuovo il listino in “Prodotti” (senza le quantità): l’app non conosce ancora le sue colonne'); return; }
+    if (!vociModello && !(d.prodotti || []).some(function (p) { return p.orig; })) { toast('Prima importa di nuovo il listino in “Prodotti” (senza le quantità): l’app non conosce ancora le sue colonne'); return; }
     toast('Preparo l\'Excel…');
     caricaXlsxStile().then(function () {
-      var prodotti = (d.prodotti || []).slice().sort(function (a, b) { return a.pos - b.pos; });
-      var info = {}, K = 1, testa = null;
-      prodotti.forEach(function (p) {
+      // righe del foglio: dal modello caricato a parte, oppure dai prodotti dell'ordine importati da un listino
+      var voci = vociModello || (d.prodotti || []).slice().sort(function (a, b) { return a.pos - b.pos; }).map(function (p) {
         var x = null; try { x = p.orig ? JSON.parse(p.orig) : null; } catch (e) {}
-        info[p.id] = x;
-        if (x) { K = Math.max(K, x.c.length); if (!testa && x.t && x.t.length) testa = x.t; }
+        return { x: x, p: p };
       });
+      var K = 1, testa = null;
+      voci.forEach(function (v) { if (v.x) { K = Math.max(K, v.x.c.length); if (!testa && v.x.t && v.x.t.length) testa = v.x.t; } });
       if (!testa) testa = ['Prodotto'];
       while (testa.length < K) testa.push('');
       // chi ha ordinato: una coppia di colonne per ogni socio (e per chi ordina per conto di altri)
@@ -2071,8 +2116,8 @@ var URL_APP = location.origin + location.pathname;
       aoa.push(r1, r2);
       var tipoRiga = ['testa', 'testa'], barrato = [false, false];
       var sezPrec = null, totQ = 0, totE = 0, totSoc = pg.map(function () { return [0, 0]; });
-      prodotti.forEach(function (p) {
-        var x = info[p.id];
+      voci.forEach(function (v) {
+        var p = v.p || { id: '\u0000', nome: '', disponibile: v.disponibile }, x = v.x;
         var sez = x ? x.s : (p.categoria || '');
         if (sez && sez !== sezPrec) { aoa.push([sez]); tipoRiga.push('sezione'); barrato.push(false); merges.push({ s: { r: aoa.length - 1, c: 0 }, e: { r: aoa.length - 1, c: K - 1 } }); }
         sezPrec = sez;
@@ -2701,6 +2746,13 @@ var URL_APP = location.origin + location.pathname;
       case 'storico': vai('storico', {}); break;
       case 'excel-fornitore': excelFornitore(); break;
       case 'excel-listino': excelListino(); break;
+      case 'modello-apri': S.imp = { modello: true }; disegna(); break;
+      case 'modello-ok': (function () {
+        var ab = abbinaModello(estraiImport());
+        var voci = ab.voci.slice();
+        ab.fuori.forEach(function (p, i) { voci.push({ x: { c: [p.nome, p.formato || ''], s: 'ALTRI PRODOTTI DELL’ORDINE' }, p: p }); });
+        excelListino(voci);
+      })(); break;
       case 'dividi': (function () {
         S.dividiAperto = true;
         if (S.conferma !== 'dividi') { S.conferma = 'dividi'; disegna(); return; }
