@@ -2492,23 +2492,19 @@ var URL_APP = location.origin + location.pathname;
       chatImportiHtml() + fornitoreHtml() + cartaHtml() + (righe || '<div class="card empty">Nessuno ha ancora ordinato.</div>') + socio + '</div>';
   }
 
-  /** pezzi pesati di un socio, raggruppati per prodotto, con il prezzo vero dello scontrino */
+  /** dopo la pesata: cosa ha ordinato a peso (senza prezzo) e i pezzi pesati così come sono stati registrati */
   function righeConPesata(p) {
     var pz = p.pezzi || [];
     if (!pz.length) return '';
-    var gruppi = {}, ordine = [];
-    pz = assegnaPezzi(p);
-    pz.forEach(function (z) { var k = z.prodotto_id || ('~' + z.descrizione); if (!gruppi[k]) { gruppi[k] = []; ordine.push(k); } gruppi[k].push(z); });
-    // prodotti a peso ordinati ma senza nessun pezzo pesato: non sono nel totale
-    var mancanti = p.righe.filter(function (r) { var pr = prodDi(r.prodotto_id); return pr && pr.peso_variabile && (+r.quantita || 0) > (gruppi[r.prodotto_id] || []).length; }).map(function (r) {
-      return '<div class="li"><div class="grow muted">' + qt((+r.quantita || 0) - (gruppi[r.prodotto_id] || []).length) + ' × ' + h(nomeProd(r.prodotto_id, r.prodotto)) + ' <span class="pill due" style="font-size:.75rem">non pesato</span><div class="small">non è nel totale</div></div><div class="amt num muted">—</div></div>';
-    }).join('');
-    return mancanti + ordine.map(function (k) {
-      var zz = gruppi[k], tot = zz.reduce(function (s, z) { return s + z.importo; }, 0);
-      var nome = zz[0].prodotto_id ? nomeProd(zz[0].prodotto_id) : (zz[0].descrizione || 'Pezzo');
-      return '<div class="li"><div class="grow">' + zz.length + ' × ' + h(nome) + ' <span class="pill ok" style="font-size:.75rem">pesato</span>' +
-        '<div class="muted small">' + zz.map(function (z) { return eur(z.importo); }).join(' + ') + '</div></div><div class="amt num">' + eur(tot) + '</div></div>';
-    }).join('');
+    var aPeso = p.righe.filter(function (r) { var pr = prodDi(r.prodotto_id); return pr && pr.peso_variabile; });
+    var tot = pz.reduce(function (a, z) { return a + z.importo; }, 0);
+    return (aPeso.length ? '<div class="li"><div class="grow"><div class="eyebrow">Ordinato a peso</div>' + aPeso.map(function (r) {
+        return '<div>' + (r.quota ? r.quota.replace('/', ' su ') : qt(r.quantita)) + ' × ' + h(nomeProd(r.prodotto_id, r.prodotto)) + (r.variante ? ' <b>' + h(r.variante) + '</b>' : '') + '</div>';
+      }).join('') + '</div></div>' : '') +
+      '<div class="li"><div class="grow"><div class="eyebrow">Pesato (' + pz.length + (pz.length === 1 ? ' pezzo' : ' pezzi') + ')</div>' + pz.map(function (z) {
+        var nome = z.descrizione || (z.prodotto_id ? nomeProd(z.prodotto_id) : '') || 'Pezzo senza nome';
+        return '<div class="row between" style="flex-wrap:nowrap"><span>' + h(nome) + '</span><span class="num">' + eur(z.importo) + '</span></div>';
+      }).join('') + '</div><div class="amt num">' + eur(tot) + '</div></div>';
   }
 
   /* ---------- importi di tutti, da copiare nella chat del gruppo ---------- */
