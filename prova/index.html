@@ -2304,6 +2304,21 @@ var URL_APP = location.origin + location.pathname;
   function aggiornaPesata(r) {
     S.data.pezzi = r.pezzi; S.data.paganti = r.paganti; S.data.ordine.scontrino = r.scontrino;
   }
+  /** fra i prodotti con lo stesso nome, quello che il socio ha ordinato davvero */
+  function pezzaturaDelSocio(tipo, s) {
+    var pr = prodDi(tipo); if (!pr) return tipo;
+    var pg = (S.data.paganti || []).filter(function (x) { return x.socio_id === s.socio_id && (x.per_conto || '') === (s.per_conto || ''); })[0];
+    var miei = pg ? pg.righe.map(function (r) { return r.prodotto_id; }) : [];
+    if (miei.indexOf(tipo) >= 0) return tipo;
+    var k = normNome(pr.nome);
+    var stesso = (S.data.prodotti || []).filter(function (x) { return normNome(x.nome) === k && miei.indexOf(x.id) >= 0; });
+    if (!stesso.length) return tipo;
+    // se ne ha ordinate più d'una, la prima ancora "scoperta" (con meno pezzi pesati di quelli ordinati)
+    var pesati = function (id) { return (pg.pezzi || []).filter(function (z) { return z.prodotto_id === id; }).length; };
+    var ordinati = function (id) { return pg.righe.filter(function (r) { return r.prodotto_id === id; }).reduce(function (a, r) { return a + (+r.quantita || 0); }, 0); };
+    var libera = stesso.filter(function (x) { return pesati(x.id) < ordinati(x.id); })[0];
+    return (libera || stesso[0]).id;
+  }
   function aggiungiPezzo(cod, prezzo, forza, tipoForzato) {
     var z = statoPz(), s = selPz();
     if (!s) { z.msg = 'Scegli prima il socio.'; aggiornaCamInfo(); toast(z.msg); return; }
@@ -2320,6 +2335,8 @@ var URL_APP = location.origin + location.pathname;
       }
     }
     var tipo = tipoForzato !== undefined ? tipoForzato : z.tipo;
+    // stesso formaggio in più pezzature (0,7 kg e 1 kg): si prende quella che il socio ha ordinato
+    if (tipoForzato === undefined) tipo = pezzaturaDelSocio(tipo, s);
     var p = (S.data.prodotti || []).filter(function (x) { return x.id === tipo; })[0];
     z.busy = true; z.msg = 'Salvo ' + eur(prezzo) + '…'; aggiornaCamInfo();
     call('aggiungiPezzo', { ordine_id: S.data.ordine.id, socio_id: s.socio_id, per_conto: s.per_conto, prodotto_id: tipo, descrizione: p ? p.nome : '', codice: cod, importo: prezzo, forza: !!forza })
@@ -2460,6 +2477,19 @@ var URL_APP = location.origin + location.pathname;
     var pz = p.pezzi || [];
     if (!pz.length) return '';
     var gruppi = {}, ordine = [];
+    var miei = p.righe.map(function (r) { return r.prodotto_id; });
+    var usati = {};
+    var conta = function (id) { return p.righe.filter(function (r) { return r.prodotto_id === id; }).reduce(function (a, r) { return a + (+r.quantita || 0); }, 0); };
+    pz = pz.map(function (z) {
+      // pezzo segnato su una pezzatura che il socio non ha ordinato: va su quella con lo stesso nome che ha ordinato
+      if (!z.prodotto_id || miei.indexOf(z.prodotto_id) >= 0) { usati[z.prodotto_id] = (usati[z.prodotto_id] || 0) + 1; return z; }
+      var pr = prodDi(z.prodotto_id); if (!pr) return z;
+      var stesso = miei.filter(function (id, i) { var x = prodDi(id); return miei.indexOf(id) === i && x && normNome(x.nome) === normNome(pr.nome); });
+      if (!stesso.length) return z;
+      var dove = stesso.filter(function (id) { return (usati[id] || 0) < conta(id); })[0] || stesso[0];
+      usati[dove] = (usati[dove] || 0) + 1;
+      return { prodotto_id: dove, descrizione: z.descrizione, importo: z.importo };
+    });
     pz.forEach(function (z) { var k = z.prodotto_id || ('~' + z.descrizione); if (!gruppi[k]) { gruppi[k] = []; ordine.push(k); } gruppi[k].push(z); });
     // prodotti a peso ordinati ma senza nessun pezzo pesato: non sono nel totale
     var mancanti = p.righe.filter(function (r) { var pr = prodDi(r.prodotto_id); return pr && pr.peso_variabile && !gruppi[r.prodotto_id]; }).map(function (r) {
