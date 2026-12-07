@@ -364,6 +364,13 @@ var URL_APP = location.origin + location.pathname;
     }
     return f;
   }
+  /** nome del prodotto con la confezione quando nell'ordine ci sono più prodotti con lo stesso nome (es. Parmigiano 0,7 kg e 1 kg) */
+  function nomeProd(pid, nome) {
+    var p = prodDi(pid), n = nome || (p ? p.nome : '');
+    if (!p || !p.formato) return n;
+    var k = normNome(p.nome), doppi = (S.data.prodotti || []).filter(function (x) { return normNome(x.nome) === k; }).length;
+    return doppi > 1 ? n + ' ' + p.formato.split(' · ')[0] : n;
+  }
   function prodDi(pid) { return (S.data.prodotti || []).filter(function (x) { return x.id === pid; })[0]; }
   function qt(n) { return (Number(n) || 0).toLocaleString('it-IT', { maximumFractionDigits: 2 }); }
   var GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -1061,7 +1068,7 @@ var URL_APP = location.origin + location.pathname;
     var righe = ordine.map(function (k) {
       var x = tot[k], p = prodDi(x.pid) || { nome: '?', unita: '' };
       var q = x.q + Math.ceil(x.parti - 1e-9);
-      return '<tr><td>' + h(p.nome) + (x.v ? ' <b>' + h(x.v) + '</b>' : '') + '</td><td class="r">' + h(aGrammi(p) ? qtaTxt(p, q) : qt(q) + ' ' + p.unita) + '</td></tr>';
+      return '<tr><td>' + h(nomeProd(x.pid)) + (x.v ? ' <b>' + h(x.v) + '</b>' : '') + '</td><td class="r">' + h(aGrammi(p) ? qtaTxt(p, q) : qt(q) + ' ' + p.unita) + '</td></tr>';
     }).join('');
     var io = d.socio_ordine ? d.socio_ordine.nome : '';
     return '<details class="card"><summary>Riepilogo per la consegna</summary><div class="stack" style="margin-top:6px">' +
@@ -1084,7 +1091,7 @@ var URL_APP = location.origin + location.pathname;
       return '<div class="li" style="flex-wrap:wrap"><div class="grow"><b>' + h(a.nome) + '</b>' + (io ? ' <span class="muted">(tu)</span>' : '') + (a.per_conto ? ' <span class="muted">per ' + h(a.per_conto) + '</span>' : '') +
         '<div class="small muted">' + a.righe.map(function (r) {
           var p = prodDi(r.prodotto_id);
-          return h((r.quota ? r.quota.replace('/', ' su ') : (aGrammi(p) ? qtaTxt(p, r.quantita) : qt(r.quantita))) + ' ' + r.prodotto + (r.variante ? ' ' + r.variante : '') + (r.esclusi ? ' (senza ' + r.esclusi + ')' : ''));
+          return h((r.quota ? r.quota.replace('/', ' su ') : (aGrammi(p) ? qtaTxt(p, r.quantita) : qt(r.quantita))) + ' ' + nomeProd(r.prodotto_id, r.prodotto) + (r.variante ? ' ' + r.variante : '') + (r.esclusi ? ' (senza ' + r.esclusi + ')' : ''));
         }).join(' · ') + '</div></div><div class="amt num">' + conPeso(a.dovuto, a.da_pesare) + '<div class="small">' + stato + '</div></div>' +
         (d.consegna && puoSpuntare ? '<label class="check" style="flex-basis:100%"><input type="checkbox" data-consegna2="' + i + '"' + (a.consegnato ? ' checked' : '') + '> Consegnato</label>' : '') + '</div>';
     }).join('') + '</div></div></details>';
@@ -1171,7 +1178,7 @@ var URL_APP = location.origin + location.pathname;
       return (Object.keys(gruppi).length > 1 || k ? '<div class="eyebrow" style="margin-top:8px">' + (k ? 'Per ' + h(k) : 'Per ' + (d.socio_ordine.id !== S.boot.me.id ? h(d.socio_ordine.nome) : 'te')) + ' · ' + eur(t.perChi[k]) + '</div>' : '') +
         '<div class="list">' + gruppi[k].map(function (r) {
           var p = prezzi[r.prodotto_id] || { nome: '?', prezzo_unita: 0, unita: '' };
-          return '<div class="li"><div class="grow">' + (aGrammi(p) ? qtaTxt(p, r.quantita) + ' di' : qtR(r) + ' ×') + ' ' + h(p.nome) + (r.quota ? ' <span class="muted small">(in comune)</span>' : '') + (r.variante ? ' <b>' + h(r.variante) + '</b>' : '') + (r.esclusi && r.esclusi.length ? '<div class="small">senza ' + h(r.esclusi.join(', ')) + '</div>' : '') + (r.note ? '<div class="muted small">' + h(r.note) + '</div>' : '') + '</div><div class="amt num">' + (p.da_pesare ? '<span class="muted">da pesare</span>' : eur((p.pu_esatto || p.prezzo_unita) * r.quantita / (r.quota || 1))) + '</div></div>';
+          return '<div class="li"><div class="grow">' + (aGrammi(p) ? qtaTxt(p, r.quantita) + ' di' : qtR(r) + ' ×') + ' ' + h(nomeProd(r.prodotto_id, p.nome)) + (r.quota ? ' <span class="muted small">(in comune)</span>' : '') + (r.variante ? ' <b>' + h(r.variante) + '</b>' : '') + (r.esclusi && r.esclusi.length ? '<div class="small">senza ' + h(r.esclusi.join(', ')) + '</div>' : '') + (r.note ? '<div class="muted small">' + h(r.note) + '</div>' : '') + '</div><div class="amt num">' + (p.da_pesare ? '<span class="muted">da pesare</span>' : eur((p.pu_esatto || p.prezzo_unita) * r.quantita / (r.quota || 1))) + '</div></div>';
         }).join('') + '</div>';
     }).join('');
   }
@@ -2246,7 +2253,7 @@ var URL_APP = location.origin + location.pathname;
       return '<option value="' + h(p.id) + '"' + (z.tipo === p.id ? ' selected' : '') + '>' + h(p.nome + (p.formato ? ' ' + p.formato : '')) + '</option>';
     }).join('') + '</select></label>';
     var s = selPz(), mio = s ? pg.filter(function (p) { return String(p.socio_id) === s.socio_id && p.per_conto === s.per_conto; })[0] : null;
-    var ordinato = mio && mio.righe.length ? '<div class="small"><b>Ha ordinato:</b> ' + mio.righe.map(function (r) { return h(qt(r.quantita) + ' × ' + r.prodotto + (r.formato ? ' ' + r.formato : '') + (r.variante ? ' ' + r.variante : '')); }).join(', ') + '</div>' : '';
+    var ordinato = mio && mio.righe.length ? '<div class="small"><b>Ha ordinato:</b> ' + mio.righe.map(function (r) { return h(qt(r.quantita) + ' × ' + nomeProd(r.prodotto_id, r.prodotto) + (r.formato ? ' ' + r.formato : '') + (r.variante ? ' ' + r.variante : '')); }).join(', ') + '</div>' : '';
     var pezzi = pezziDi(s), totP = pezzi.reduce(function (a, x) { return a + x.importo; }, 0);
     var lista = pezzi.length ? '<div class="list">' + pezzi.map(function (x) {
       return '<div class="li"><div class="grow">' + h(x.descrizione || 'Pezzo') + (x.codice ? '<div class="muted small">' + h(x.codice) + '</div>' : '') + '</div><div class="amt num">' + eur(x.importo) + '</div>' +
@@ -2414,7 +2421,7 @@ var URL_APP = location.origin + location.pathname;
         '<div class="seg" role="group" aria-label="Pagamento">' + met + '</div>' +
         '<label class="check"><input type="checkbox" data-consegna="' + i + '"' + (p.consegnato ? ' checked' : '') + '> Consegnato</label>' +
         '<details><summary>Dettaglio e importi</summary><div class="stack" style="margin-top:6px"><div class="list">' + p.righe.map(function (r) {
-          return '<div class="li"><div class="grow">' + (r.quota ? r.quota.replace('/', ' su ') + ' (in comune)' : qt(r.quantita)) + ' × ' + h(r.prodotto) + (r.variante ? ' <b>' + h(r.variante) + '</b>' : '') + (r.esclusi ? '<div class="small">senza ' + h(r.esclusi) + '</div>' : '') + (r.note ? '<div class="muted small">' + h(r.note) + '</div>' : '') + '</div><div class="amt num">' + (r.da_pesare ? '<span class="muted">da pesare</span>' : eur(r.importo)) + '</div></div>';
+          return '<div class="li"><div class="grow">' + (r.quota ? r.quota.replace('/', ' su ') + ' (in comune)' : qt(r.quantita)) + ' × ' + h(nomeProd(r.prodotto_id, r.prodotto)) + (r.variante ? ' <b>' + h(r.variante) + '</b>' : '') + (r.esclusi ? '<div class="small">senza ' + h(r.esclusi) + '</div>' : '') + (r.note ? '<div class="muted small">' + h(r.note) + '</div>' : '') + '</div><div class="amt num">' + (r.da_pesare ? '<span class="muted">da pesare</span>' : eur(r.importo)) + '</div></div>';
         }).join('') + '</div>' +
         '<div class="grid2"><label class="f">Importo definitivo<span class="hint">vuoto = usa lo stimato</span><input type="text" inputmode="decimal" data-def="' + i + '" value="' + (p.importo_definitivo !== null ? h(String(p.importo_definitivo).replace('.', ',')) : '') + '" placeholder="' + h(String(p.stimato).replace('.', ',')) + '"></label>' +
         '<label class="f">Sconto in €<span class="hint">es. rimborso da un altro ordine</span><input type="text" inputmode="decimal" data-abb="' + i + '" value="' + (p.abbuono ? h(String(p.abbuono).replace('.', ',')) : '') + '"></label></div>' +
