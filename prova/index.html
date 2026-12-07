@@ -388,6 +388,17 @@ var URL_APP = location.origin + location.pathname;
     if (diversi(function (x) { return x.prezzo; })) return n + ' (' + eur(p.prezzo) + ')';
     return n + ' (n. ' + (doppi.indexOf(p) + 1) + ')';
   }
+  /** controllo dell'IBAN prima di salvarlo: lunghezza (27 per l'Italia) e cifre di controllo, per scoprire gli errori di battitura */
+  function ibanErrore(v) {
+    var x = String(v || '').replace(/\s+/g, '').toUpperCase();
+    if (!x) return '';
+    if (!/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(x)) return 'L’IBAN deve iniziare con due lettere (es. IT) e due numeri, poi solo lettere e numeri.';
+    if (x.slice(0, 2) === 'IT' && x.length !== 27) return 'Un IBAN italiano ha 27 caratteri: ne hai scritti ' + x.length + ' (gli spazi non contano).';
+    if (x.length < 15 || x.length > 34) return 'L’IBAN ha una lunghezza sbagliata (' + x.length + ' caratteri).';
+    var r = (x.slice(4) + x.slice(0, 4)).replace(/[A-Z]/g, function (c) { return String(c.charCodeAt(0) - 55); }), m = 0;
+    for (var i = 0; i < r.length; i++) m = (m * 10 + (+r.charAt(i))) % 97;
+    return m === 1 ? '' : 'L’IBAN non torna: probabilmente c’è un errore di battitura. Controlla lettera per lettera.';
+  }
   function prodDi(pid) { return (S.data.prodotti || []).filter(function (x) { return x.id === pid; })[0]; }
   function qt(n) { return (Number(n) || 0).toLocaleString('it-IT', { maximumFractionDigits: 2 }); }
   var GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -1298,7 +1309,7 @@ var URL_APP = location.origin + location.pathname;
     var md = S.data.miei_dati; if (!md) return '';
     return '<details class="card"' + (md.iban ? '' : ' open') + '><summary>I miei dati per ricevere i pagamenti' + (md.iban ? '' : ' <span class="pill due" style="margin-left:6px">manca l’IBAN</span>') + '</summary><div class="stack" style="margin-top:8px">' +
       '<p class="small muted" style="margin:0">Li vedono solo i soci che devono pagarti, quando toccano “Paga”.</p>' +
-      '<label class="f">Il mio IBAN<input type="text" id="md-iban" autocomplete="off" value="' + h(md.iban) + '" placeholder="IT60 X054 2811 1010 0000 0123 456"></label>' +
+      '<label class="f">Il mio IBAN<span class="hint">27 caratteri per un conto italiano (gli spazi non contano)</span><input type="text" id="md-iban" autocomplete="off" maxlength="34" value="' + h(md.iban) + '" placeholder="IT60 X054 2811 1010 0000 0123 456"></label>' +
       '<label class="f">Altri modi per pagarmi<span class="hint">facoltativo, es. “Satispay al 333…” o “contanti alla consegna”</span><input type="text" id="md-come" value="' + h(md.come_pagare) + '"></label>' +
       '<button class="btn small" data-act="md-salva">Salva</button></div></details>';
   }
@@ -2670,7 +2681,7 @@ var URL_APP = location.origin + location.pathname;
         '<label class="f">Contatto<span class="hint">telefono, email, sito per gli ordini</span><input type="text" id="' + pre + 'contatto" value="' + h(f.contatto) + '"></label>' +
         '<div class="grid2"><label class="f">Pagamento dei soci<select id="' + pre + 'pag"><option value="consegna"' + (f.pagamento !== 'anticipato' ? ' selected' : '') + '>Alla consegna</option><option value="anticipato"' + (f.pagamento === 'anticipato' ? ' selected' : '') + '>Prima della consegna</option></select></label>' +
         '<label class="f">Sconti sul listino<input type="text" id="' + pre + 'sconti" value="' + h(f.sconti) + '" placeholder="Es. 1,5 + 1,5 + 5"></label></div>' +
-        '<label class="f">IBAN del fornitore<span class="hint">lo vede solo il referente, non i soci</span><input type="text" id="' + pre + 'iban" value="' + h(f.iban) + '"></label>' +
+        '<label class="f">IBAN del fornitore<span class="hint">lo vede solo il referente, non i soci</span><input type="text" id="' + pre + 'iban" maxlength="34" value="' + h(f.iban) + '"></label>' +
         '<label class="check"><input type="checkbox" id="' + pre + 'nostima"' + (f.senza_stima ? ' checked' : '') + '> Prodotti a peso: niente importi presunti<span class="hint" style="display:block">ai soci si mostra il prezzo al kg e “da pesare”: l\'importo compare solo dopo la pesata</span></label>' +
         '<label class="f">Note<span class="hint">ordine minimo, frequenza, tempi di consegna… Le note finiscono anche negli ordini, visibili ai soci.</span><textarea id="' + pre + 'note">' + h(f.note) + '</textarea></label>';
     };
@@ -2706,7 +2717,7 @@ var URL_APP = location.origin + location.pathname;
         return '<div class="card' + (s.attivo ? '' : ' muted') + '"><div class="row between"><h3 class="grow">' + h(s.nome) + '</h3>' + (s.attivo ? '' : '<span class="pill">disattivato</span>') + '</div>' +
           '<div class="grid2"><label class="f">Ruolo<select data-ruolo="' + h(s.id) + '"><option value="socio"' + (s.ruolo === 'socio' ? ' selected' : '') + '>Socio</option><option value="referente"' + (s.ruolo === 'referente' ? ' selected' : '') + '>Referente</option><option value="admin"' + (s.ruolo === 'admin' ? ' selected' : '') + '>Amministratore</option></select></label>' +
           '<label class="f">Cellulare<input type="tel" data-tel="' + h(s.id) + '" value="' + h(s.telefono) + '"></label></div>' +
-          (admin && s.ruolo !== 'socio' ? '<label class="f">IBAN per ricevere i pagamenti dei soci<input type="text" data-ibansocio="' + h(s.id) + '" value="' + h(s.iban || '') + '" autocomplete="off"></label>' : '') +
+          (admin && s.ruolo !== 'socio' ? '<label class="f">IBAN per ricevere i pagamenti dei soci<input type="text" data-ibansocio="' + h(s.id) + '" maxlength="34" value="' + h(s.iban || '') + '" autocomplete="off"></label>' : '') +
           (admin && s.codice ? '<div class="small muted">Codice: <b class="num" style="letter-spacing:.1em">' + h(s.codice) + '</b></div>' +
             '<div class="row">' + (s.telefono ? '<a class="btn small" target="_blank" rel="noopener" href="' + h(linkWA(s.telefono, msg)) + '">Invia link su WhatsApp</a>' : '') +
             '<button class="btn small ghost" data-copialink="' + h(s.id) + '">Copia link</button>' +
@@ -2819,6 +2830,7 @@ var URL_APP = location.origin + location.pathname;
       var gv = function (k) { var el = document.getElementById(pre + k); return el ? el.value : undefined; };
       var box = document.getElementById(pre + 'altri');
       var altri = box ? Array.prototype.map.call(box.querySelectorAll('input:checked'), function (x) { return x.value; }) : undefined;
+      if (ibanErrore(gv('iban'))) { toast(ibanErrore(gv('iban'))); return; }
       call('salvaFornitore', { id: ds.salvaforn, altri_referenti: altri, nome: gv('nome'), vende: gv('vende'), referente_id: gv('ref'), contatto: gv('contatto'), pagamento: gv('pag'), sconti: gv('sconti'), iban: gv('iban'), note: gv('note'), senza_stima: (document.getElementById(pre + 'nostima') || {}).checked })
         .then(function (r) { S.data.fornitori = r; disegna(); toast(ds.salvaforn ? 'Fornitore salvato' : 'Fornitore aggiunto'); }, function (e) { toast(errMsg(e)); });
       return;
@@ -2897,7 +2909,8 @@ var URL_APP = location.origin + location.pathname;
         call('azzeraAccessi').then(function (r) { S.statoApp = r; var el = document.getElementById('stato-app'); if (el) el.outerHTML = statoAppHtml(); toast('Conteggi azzerati'); }, function (e) { toast(errMsg(e)); });
         break;
       case 'chat-copia': copia(document.getElementById('chat-testo').value, 'chat-testo'); break;
-      case 'md-salva': call('mieiDatiPagamento', document.getElementById('md-iban').value, document.getElementById('md-come').value).then(function (r) { S.data.miei_dati = r; disegna(); toast('Dati salvati'); }, function (e) { toast(errMsg(e)); }); break;
+      case 'md-salva': if (ibanErrore(document.getElementById('md-iban').value)) { toast(ibanErrore(document.getElementById('md-iban').value)); break; }
+        call('mieiDatiPagamento', document.getElementById('md-iban').value, document.getElementById('md-come').value).then(function (r) { S.data.miei_dati = r; disegna(); toast('Dati salvati'); }, function (e) { toast(errMsg(e)); }); break;
       case 'forn-modifica': S.fornMod = true; disegna(); break;
       case 'forn-paga':
       case 'forn-annulla':
@@ -3109,7 +3122,7 @@ var URL_APP = location.origin + location.pathname;
     if (t.type === 'checkbox' && t.parentNode && t.parentNode.classList.contains('chip')) { t.parentNode.classList.toggle('on', t.checked); return; }
     if (t.id === 'o-forn') { leggiFormOrdine(); applicaFornitore(t.value); disegna(); return; }
     if (ds.ruolo) { call('salvaSocio', { id: ds.ruolo, ruolo: t.value }).then(function (r) { S.data = r; disegna(); toast('Ruolo aggiornato'); }, function (e) { toast(errMsg(e)); disegna(); }); return; }
-    if (ds.ibansocio) { call('salvaSocio', { id: ds.ibansocio, iban: t.value }).then(function (r) { S.data = r; disegna(); toast('IBAN salvato'); }, function (e) { toast(errMsg(e)); }); return; }
+    if (ds.ibansocio) { if (ibanErrore(t.value)) { toast(ibanErrore(t.value)); return; } call('salvaSocio', { id: ds.ibansocio, iban: t.value }).then(function (r) { S.data = r; disegna(); toast('IBAN salvato'); }, function (e) { toast(errMsg(e)); }); return; }
     if (ds.tel) { call('salvaSocio', { id: ds.tel, telefono: t.value }).then(function (r) { S.data = r; disegna(); toast('Numero salvato'); }, function (e) { toast(errMsg(e)); }); return; }
   });
 
