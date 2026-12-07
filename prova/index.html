@@ -375,9 +375,18 @@ var URL_APP = location.origin + location.pathname;
   /** nome del prodotto con la confezione quando nell'ordine ci sono più prodotti con lo stesso nome (es. Parmigiano 0,7 kg e 1 kg) */
   function nomeProd(pid, nome) {
     var p = prodDi(pid), n = nome || (p ? p.nome : '');
-    if (!p || !p.formato) return n;
-    var k = normNome(p.nome), doppi = (S.data.prodotti || []).filter(function (x) { return normNome(x.nome) === k; }).length;
-    return doppi > 1 ? n + ' ' + p.formato.split(' · ')[0] : n;
+    if (!p) return n;
+    var k = normNome(p.nome), doppi = (S.data.prodotti || []).filter(function (x) { return normNome(x.nome) === k; });
+    if (doppi.length < 2) return n;
+    // si mostra la prima cosa che li distingue: confezione, peso, categoria, prezzo
+    var diversi = function (f) { var v = doppi.map(f); return v.some(function (x) { return x !== v[0]; }); };
+    var fmt = function (x) { return String(x.formato || '').split(' · ')[0]; };
+    var peso = function (x) { return (x.peso_variabile || String(x.unita).toLowerCase() === 'kg') && x.qta_conf ? qt(x.qta_conf) + ' kg' : ''; };
+    if (fmt(p) && diversi(fmt)) return n + ' ' + fmt(p);
+    if (peso(p) && diversi(peso)) return n + ' ' + peso(p);
+    if (p.categoria && diversi(function (x) { return x.categoria || ''; })) return n + ' (' + p.categoria + ')';
+    if (diversi(function (x) { return x.prezzo; })) return n + ' (' + eur(p.prezzo) + ')';
+    return n + ' (n. ' + (doppi.indexOf(p) + 1) + ')';
   }
   function prodDi(pid) { return (S.data.prodotti || []).filter(function (x) { return x.id === pid; })[0]; }
   function qt(n) { return (Number(n) || 0).toLocaleString('it-IT', { maximumFractionDigits: 2 }); }
