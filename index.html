@@ -2425,14 +2425,17 @@ var URL_APP = location.origin + location.pathname;
       return '<div class="card"><div class="row between" style="align-items:flex-start"><div class="grow"><h3>' + h(p.nome) + (p.per_conto ? ' <span class="muted" style="font-weight:400">per ' + h(p.per_conto) + '</span>' : '') + '</h3>' +
         '<div class="muted small">' + (p.righe.length ? p.righe.length + ' prodotti' + (p.importo_definitivo !== null ? ' · stimato ' + eur(p.stimato) : '') : 'importo inserito dal referente') + (p.abbuono ? ' · sconto ' + eur(p.abbuono) : '') + '</div></div>' +
         '<div class="total-big num">' + conPeso(p.dovuto, p.da_pesare) + '</div></div>' +
-        (p.peso_variabile && p.importo_definitivo === null ? '<div class="notice warn small">Contiene prodotti a peso: inserisci l\'importo reale dopo la pesata.</div>' : '') +
+        (p.peso_variabile && p.importo_definitivo === null && !(p.pezzi || []).length ? '<div class="notice warn small">Contiene prodotti a peso: inserisci l\'importo reale dopo la pesata.</div>' : '') +
         (p.dichiarato ? '<div class="notice small">Dice di aver pagato con <b>' + h(p.dichiarato.toLowerCase()) + '</b>: se ti risulta, tocca il metodo qui sotto.</div>' : '') +
         '<div class="seg" role="group" aria-label="Pagamento">' + met + '</div>' +
         '<label class="check"><input type="checkbox" data-consegna="' + i + '"' + (p.consegnato ? ' checked' : '') + '> Consegnato</label>' +
-        '<details><summary>Dettaglio e importi</summary><div class="stack" style="margin-top:6px"><div class="list">' + p.righe.map(function (r) {
+        '<details><summary>Dettaglio e importi</summary><div class="stack" style="margin-top:6px"><div class="list">' + righeConPesata(p) + p.righe.filter(function (r) {
+          // dopo la pesata, i prodotti a peso si vedono con i pezzi veri (sopra), non più con la stima
+          var pr = prodDi(r.prodotto_id); return !((p.pezzi || []).length && pr && pr.peso_variabile);
+        }).map(function (r) {
           return '<div class="li"><div class="grow">' + (r.quota ? r.quota.replace('/', ' su ') + ' (in comune)' : qt(r.quantita)) + ' × ' + h(nomeProd(r.prodotto_id, r.prodotto)) + (r.variante ? ' <b>' + h(r.variante) + '</b>' : '') + (r.esclusi ? '<div class="small">senza ' + h(r.esclusi) + '</div>' : '') + (r.note ? '<div class="muted small">' + h(r.note) + '</div>' : '') + '</div><div class="amt num">' + (r.da_pesare ? '<span class="muted">da pesare</span>' : eur(r.importo)) + '</div></div>';
         }).join('') + '</div>' +
-        '<div class="grid2"><label class="f">Importo definitivo<span class="hint">vuoto = usa lo stimato</span><input type="text" inputmode="decimal" data-def="' + i + '" value="' + (p.importo_definitivo !== null ? h(String(p.importo_definitivo).replace('.', ',')) : '') + '" placeholder="' + h(String(p.stimato).replace('.', ',')) + '"></label>' +
+        '<div class="grid2"><label class="f">Importo definitivo<span class="hint">vuoto = usa lo stimato</span><input type="text" inputmode="decimal" data-def="' + i + '" value="' + (p.importo_definitivo !== null ? h(String(p.importo_definitivo).replace('.', ',')) : '') + '" placeholder="' + h(String((p.pezzi || []).length ? Math.round((p.dovuto + (p.abbuono || 0)) * 100) / 100 : p.stimato).replace('.', ',')) + '"></label>' +
         '<label class="f">Sconto in €<span class="hint">es. rimborso da un altro ordine</span><input type="text" inputmode="decimal" data-abb="' + i + '" value="' + (p.abbuono ? h(String(p.abbuono).replace('.', ',')) : '') + '"></label></div>' +
         '<button class="btn small quiet" data-act="salva-importi" data-i="' + i + '">Salva importi</button>' +
         (!p.pagato && p.telefono ? '<a class="btn small ghost" target="_blank" rel="noopener" href="' + h(linkWA(p.telefono, testo)) + '">Manda il totale su WhatsApp</a>' : '') +
@@ -2442,6 +2445,24 @@ var URL_APP = location.origin + location.pathname;
       '<div class="row between"><span>Incassato</span><b class="num">' + eur(inc) + '</b></div>' +
       '<div class="row between"><span>Mancano</span><span class="pill ' + (tot - inc > 0.004 ? 'due' : 'ok') + ' num">' + eur(tot - inc) + '</span></div></div>' +
       chatImportiHtml() + fornitoreHtml() + cartaHtml() + (righe || '<div class="card empty">Nessuno ha ancora ordinato.</div>') + socio + '</div>';
+  }
+
+  /** pezzi pesati di un socio, raggruppati per prodotto, con il prezzo vero dello scontrino */
+  function righeConPesata(p) {
+    var pz = p.pezzi || [];
+    if (!pz.length) return '';
+    var gruppi = {}, ordine = [];
+    pz.forEach(function (z) { var k = z.prodotto_id || ('~' + z.descrizione); if (!gruppi[k]) { gruppi[k] = []; ordine.push(k); } gruppi[k].push(z); });
+    // prodotti a peso ordinati ma senza nessun pezzo pesato: non sono nel totale
+    var mancanti = p.righe.filter(function (r) { var pr = prodDi(r.prodotto_id); return pr && pr.peso_variabile && !gruppi[r.prodotto_id]; }).map(function (r) {
+      return '<div class="li"><div class="grow muted">' + qt(r.quantita) + ' × ' + h(nomeProd(r.prodotto_id, r.prodotto)) + ' <span class="pill due" style="font-size:.75rem">non pesato</span><div class="small">non è nel totale</div></div><div class="amt num muted">—</div></div>';
+    }).join('');
+    return mancanti + ordine.map(function (k) {
+      var zz = gruppi[k], tot = zz.reduce(function (s, z) { return s + z.importo; }, 0);
+      var nome = zz[0].prodotto_id ? nomeProd(zz[0].prodotto_id) : (zz[0].descrizione || 'Pezzo');
+      return '<div class="li"><div class="grow">' + zz.length + ' × ' + h(nome) + ' <span class="pill ok" style="font-size:.75rem">pesato</span>' +
+        '<div class="muted small">' + zz.map(function (z) { return eur(z.importo); }).join(' + ') + '</div></div><div class="amt num">' + eur(tot) + '</div></div>';
+    }).join('');
   }
 
   /* ---------- importi di tutti, da copiare nella chat del gruppo ---------- */
